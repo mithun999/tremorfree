@@ -1,2 +1,0 @@
-kind,method,f_hz,board_db,pitch_db,roll_db,delay_ms,python_db,theory_db,in_amp_deg,seconds,lost,axis
-test sine,kf,6.000,-14.258,-14.256,-14.260,-0.046,-6.661,-6.661,2.000,22.240,0,

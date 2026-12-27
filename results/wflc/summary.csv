@@ -1,6 +1,0 @@
-method,passthru_deg,lag_clean_ms,fixed6_db,fixed_worst_4_10_db,drift_db,drift_err_deg,drift_lag_ms,drift_onset_ms,chirp_db,bursts_db,bursts_conv_ms
-Kalman 4 Hz,0.52,35.27,-6.92,-4.26,-6.73,0.85,29.32,20.00,-8.05,-6.91,nan
-Kalman + notch 6 Hz Q=2,0.69,49.83,-41.06,-5.53,-21.87,0.71,42.86,40.00,-11.22,-26.63,230.00
-Kalman + notch 6 Hz Q=1,0.87,63.15,-41.12,-7.96,-27.40,0.88,55.75,50.00,-14.02,-30.83,170.00
-WFLC + Kalman 4 Hz,0.52,35.27,-39.95,-22.78,-30.38,0.86,32.37,20.00,-30.27,-12.43,1825.00
-WFLC + Kalman 8 Hz,0.14,0.00,-37.90,-21.61,-24.98,0.63,8.14,0.00,-25.32,-6.56,2180.00
