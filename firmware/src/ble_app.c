@@ -618,7 +618,7 @@ bool ble_app_start (void)
         ble_log(hints[g_ble_gtl_boot_stage]);
     }
 
-    ble_log("#   Details: docs/ble-gtl-bringup.md. The sensor keeps printing M lines over RTT.\r\n");
+    ble_log("#   The sensor keeps printing M lines over RTT.\r\n");
     g_ble_state = BLE_APP_STATE_OFF;
 
     return false;

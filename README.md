@@ -33,8 +33,9 @@ I'm [Mithun Reddy](https://github.com/mithun999), a second-year Electrical Engin
 
 - [`firmware/`](firmware): the C code on the glove
 - [`hardware/`](hardware): wiring, pins and parts
-- [`game/`](game): a browser rehab game that uses the glove
-- [`tools/`](tools) and [`tests/`](tests): Python tools and tests (run `make test`)
+- [`game/`](game): a browser rehab game that uses the glove. Open the HTML file to try it with a normal mouse
+- [`tools/`](tools): Python tools that talk to the glove
+- [`tests/`](tests): tests that need no hardware (`make test`)
 
 ## Team
 

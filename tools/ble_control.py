@@ -239,7 +239,7 @@ class Latency:
             merged = sum(1 for r in rows if r[1].span_ms > 0)
             lines.append(f"  reports carrying more than one sample (Bluetooth was busy): {merged} "
                          f"({100.0 * merged / len(rows):.1f} %)")
-            lines.append("  Add the tremor filter delay (docs/dec13-tremor-filters.md) and the PC's own mouse "
+            lines.append("  Add the tremor filter delay and the PC's own mouse "
                          "handling (~1 frame) for the full end-to-end figure.")
         elif self.reports:
             lines.append(f"{len(self.reports)} mouse reports but no pong yet: no clock offset, no latency.")

@@ -474,7 +474,7 @@ async def _status_loop(hub, quiet, every_s=5.0):
               flush=True)
         if s["connected"] and s["received"] and s["rate"] < LOW_RATE and not warned:
             warned = True
-            print(f"  Under {LOW_RATE:.0f} samples/s: finger and fist detection will lag (docs/game-bridge.md).",
+            print(f"  Under {LOW_RATE:.0f} samples/s: finger and fist detection will lag.",
                   flush=True)
 
 

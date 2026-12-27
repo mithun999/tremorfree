@@ -26,7 +26,7 @@ fw dec13-v1 and newer (tremor filter + cursor):
         --tremor-test  start the board's tremor attenuation test (needs the Dec 15 firmware, key j / J / n):
                     6hz (~40 s, all filters), sweep (3-12 Hz, ~5.5 min) or manual (6 Hz on the current filter).
                     Stops by itself after the test unless -d is given. Then: python tools/tremor_attenuation.py
-                    run_out.csv  (docs/tremor-attenuation-test.md)
+                    run_out.csv
 
 Yaw (turning the hand flat, left/right) is plotted with pitch and roll and saved as the last CSV columns
 (yaw_deg, yaw_raw_deg). The MPU-6050 has no compass, so yaw is the gyro added up (turning right = +). yaw_deg is

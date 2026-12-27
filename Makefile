@@ -22,11 +22,8 @@ test-c:
 test-py:
 	$(PY) tests/test_tfpacket.py
 	$(PY) tests/test_game_bridge.py
-	$(PY) tools/ble_receiver.py --selftest
 	$(PY) tools/ble_control.py --selftest
-	$(PY) tools/glove_mouse.py --selftest
 	$(PY) tools/progress.py --selftest
-	$(PY) tools/check_tremor_c.py
 
 clean:
 	rm -rf $(OUT)

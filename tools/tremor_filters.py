@@ -9,7 +9,7 @@ Three methods, the same as in the team's Finger Piano report (sections 2.4.2-2.4
          r = measurement noise of the angle at rest (deg^2), q (deg^2/s^3) sets the bandwidth.
          Low delay for steady movements; weaker tremor cut than the Butterworth.
     wflc WFLC adaptive tremor canceller (tools/wflc.py) then Kalman with q = KF8_Q (Dec 10 study,
-         docs/dec10-wflc.md). Adaptive, so it has no fixed frequency response.
+         the final report). Adaptive, so it has no fixed frequency response.
     none pass-through (for comparison)
 
 Every filter starts settled at its first sample (no start-up transient), like the C code.
