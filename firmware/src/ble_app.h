@@ -2,8 +2,7 @@
  * GTL protocol, loads the DA14531 firmware at every power-up, advertises as "TremorFree", sends
  * MPU-6050 samples as notifications of the custom IMU Data characteristic, and works as a Bluetooth mouse
  * (HID over GATT, src/ble/profile/ble_mouse_profile.c).
- *
- * Bring-up and test steps: docs/ble-gtl-bringup.md. */
+ * */
 #ifndef BLE_APP_H_
 #define BLE_APP_H_
 

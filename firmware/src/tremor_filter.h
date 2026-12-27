@@ -28,7 +28,7 @@ typedef enum e_tremor_method
 #define TREMOR_DEFAULT_METHOD   (TREMOR_KF)   /* Dec 16: Kalman beat WFLC on real PADS tremor (analysis/pads-eval) */
 #endif
 
-/* Auto notch (Dec 16, docs/auto-notch.md): with the Kalman method, a notch in front of the Kalman that switches on
+/* Auto notch (Dec 16): with the Kalman method, a notch in front of the Kalman that switches on
  * only while tremor is detected and follows the tremor frequency. On real PADS tremor: -15 dB instead of -4.3 dB for
  * Kalman alone; without tremor it stays off, so the movement delay stays the Kalman's (6 ms at 0.5 Hz).
  * The detector uses the rehab score's 2 s window numbers (src/ml_score.c, once a second): gyro RMS in 3.5-7.5 Hz
@@ -81,7 +81,7 @@ typedef enum e_tremor_notch_mode
 #endif
 
 /* WFLC (weighted-frequency Fourier linear combiner) + Kalman 8 Hz. Same maths and defaults as tools/wflc.py
- * (WFLC_*) and tools/tremor_filters.py (KF8_Q); results in docs/dec10-wflc.md.
+ * (WFLC_*) and tools/tremor_filters.py (KF8_Q).
  *   1. WFLC on the 3-14 Hz band-passed angle tracks the tremor frequency w0 and amplitude (a, b).
  *   2. Canceller on the raw angle: out = x - (c sin + d cos) at the same phase = a 0.64 Hz-wide notch that follows
  *      the tremor. Runs only while a sine explains >= half of the band power and w0 > 3.45 Hz, else fades out

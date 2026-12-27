@@ -24,10 +24,10 @@
  *
  * Keys typed into J-Link RTT Viewer's terminal (RTT down channel 0), or sent by tools/imu_live.py --method:
  *   0 = no tremor filter, 1 = moving average, 2 = Butterworth, 3 = Kalman (default), 4 = WFLC + Kalman 8 Hz,
- *   N = auto notch mode off -> auto (default) -> always on (Kalman only; docs/auto-notch.md). The "# ml" line once a
+ *   N = auto notch mode off -> auto (default) -> always on (Kalman only). The "# ml" line once a
  *       second shows trem= (tremor-band gyro RMS, frequency) and notch= mode, ON/off, centre frequency.
  *   m = reset the max cycle counters.
- *   Tremor attenuation test (docs/tremor-attenuation-test.md): a synthetic tremor sine (2 deg) is added to pitch
+ *   Tremor attenuation test: a synthetic tremor sine (2 deg) is added to pitch
  *   and roll before the tremor filter, so raw vs filtered can be compared at a known frequency:
  *     j = 6 Hz on MA, BW, KF and WFLC in turn, 10 s each (~40 s), then back to the previous filter
  *     J = sweep 3..12 Hz (1 Hz steps, 8 s each) on the same 4 filters (~5.5 min)
@@ -46,7 +46,6 @@
  *
  * Button S1 (P304)
  *   short press while ready      -> 3 s countdown, then record one segment (30 s) of the rehab protocol
- *                                   (docs/rehab-recording.md)
  *   short press while recording  -> abort the segment (it is repeated on the next press)
  *   hold 2 s while ready         -> re-calibrate the gyro (keep the sensor still)
  *
