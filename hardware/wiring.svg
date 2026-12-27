@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 640" font-family="Helvetica,Arial,sans-serif" font-size="15">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="440" y="40" width="300" height="560" rx="8" fill="#e8f0fb" stroke="#3b6fb5" stroke-width="1.5"/>
+<text x="454" y="65" font-weight="700" font-size="16" fill="#1b2733">BGK-RA6E2</text>
+<text x="454" y="87" fill="#3d4b59" font-size="14">R7FA6E2BB, Cortex-M33, 200 MHz</text>
+<rect x="30" y="40" width="250" height="150" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="44" y="65" font-weight="700" font-size="16" fill="#1b2733">MPU-6050 (GY-521)</text>
+<text x="44" y="87" fill="#3d4b59" font-size="14">back of the hand</text>
+<text x="44" y="107" fill="#3d4b59" font-size="14">I2C 400 kHz, address 0x68</text>
+<text x="44" y="127" fill="#3d4b59" font-size="14">AD0 to GND</text>
+<path d="M280 70 L440 70" stroke="#c0392b" stroke-width="2.4" fill="none"/>
+<text x="292" y="64" fill="#1b2733" font-size="13" text-anchor="start">3.3 V</text>
+<path d="M280 105 L440 105" stroke="#333333" stroke-width="2.4" fill="none"/>
+<text x="292" y="99" fill="#1b2733" font-size="13" text-anchor="start">GND</text>
+<path d="M280 140 L440 140" stroke="#1f7a8c" stroke-width="2.4" fill="none"/>
+<text x="292" y="134" fill="#1b2733" font-size="13" text-anchor="start">SCL, P100</text>
+<path d="M280 175 L440 175" stroke="#1f7a8c" stroke-width="2.4" fill="none"/>
+<text x="292" y="169" fill="#1b2733" font-size="13" text-anchor="start">SDA, P101</text>
+<text x="454" y="126" fill="#3b6fb5" font-weight="700">PMOD2 (SCI0)</text>
+<rect x="30" y="225" width="250" height="150" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="44" y="250" font-weight="700" font-size="16" fill="#1b2733">4 flex sensors</text>
+<text x="44" y="272" fill="#3d4b59" font-size="14">palm side of the fingers</text>
+<text x="44" y="292" fill="#3d4b59" font-size="14">250 kΩ straight, about 1 MΩ bent</text>
+<text x="44" y="312" fill="#3d4b59" font-size="14">3.3 V, flex, pin, 270 kΩ, GND</text>
+<text x="44" y="332" fill="#3d4b59" font-size="14">100 nF from each pin to GND</text>
+<path d="M280 250 L440 250" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="244" fill="#1b2733" font-size="13" text-anchor="start">index, A0 / P000</text>
+<path d="M280 285 L440 285" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="279" fill="#1b2733" font-size="13" text-anchor="start">middle, A1 / P001</text>
+<path d="M280 320 L440 320" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="314" fill="#1b2733" font-size="13" text-anchor="start">ring, A2 / P002</text>
+<path d="M280 355 L440 355" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="349" fill="#1b2733" font-size="13" text-anchor="start">little, A3 / P004</text>
+<rect x="30" y="410" width="250" height="80" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="44" y="435" font-weight="700" font-size="16" fill="#1b2733">Thumb FSR</text>
+<text x="44" y="457" fill="#3d4b59" font-size="14">3.3 V, FSR, pin, 10 kΩ, GND</text>
+<path d="M280 450 L440 450" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="444" fill="#1b2733" font-size="13" text-anchor="start">A4 / P003</text>
+<text x="454" y="306" fill="#3b6fb5" font-weight="700">ADC0, 12-bit</text>
+<rect x="30" y="515" width="250" height="85" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="44" y="540" font-weight="700" font-size="16" fill="#1b2733">18650 cell, 2200 mAh</text>
+<text x="44" y="562" fill="#3d4b59" font-size="14">through a slide switch</text>
+<text x="44" y="582" fill="#3d4b59" font-size="14">charged outside the glove</text>
+<path d="M280 545 L440 545" stroke="#c0392b" stroke-width="2.4" fill="none"/>
+<text x="292" y="539" fill="#1b2733" font-size="13" text-anchor="start">5 V pin</text>
+<path d="M280 585 L440 585" stroke="#2e8b57" stroke-width="2.4" fill="none"/>
+<text x="292" y="579" fill="#1b2733" font-size="13" text-anchor="start">half voltage, A5 / P013</text>
+<rect x="900" y="40" width="250" height="170" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="914" y="65" font-weight="700" font-size="16" fill="#1b2733">DA14531 Bluetooth Pmod</text>
+<text x="914" y="87" fill="#3d4b59" font-size="14">US159-DA14531EVZ</text>
+<text x="914" y="107" fill="#3d4b59" font-size="14">GTL over UART, 115200 baud</text>
+<text x="914" y="127" fill="#3d4b59" font-size="14">firmware loaded by the RA6E2</text>
+<text x="914" y="147" fill="#3d4b59" font-size="14">at every power-up</text>
+<path d="M740 75 L900 75" stroke="#7d4fb3" stroke-width="2.4" fill="none"/>
+<text x="752" y="69" fill="#1b2733" font-size="13" text-anchor="start">TX, P109</text>
+<path d="M740 110 L900 110" stroke="#7d4fb3" stroke-width="2.4" fill="none"/>
+<text x="752" y="104" fill="#1b2733" font-size="13" text-anchor="start">RX, P110</text>
+<path d="M740 145 L900 145" stroke="#7d4fb3" stroke-width="2.4" fill="none"/>
+<text x="752" y="139" fill="#1b2733" font-size="13" text-anchor="start">RTS, P111</text>
+<path d="M740 180 L900 180" stroke="#7d4fb3" stroke-width="2.4" fill="none"/>
+<text x="752" y="174" fill="#1b2733" font-size="13" text-anchor="start">reset, P005</text>
+<text x="726" y="126" fill="#3b6fb5" font-weight="700" text-anchor="end">PMOD1 (SCI9)</text>
+<rect x="900" y="260" width="250" height="110" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="914" y="285" font-weight="700" font-size="16" fill="#1b2733">PC</text>
+<text x="914" y="307" fill="#3d4b59" font-size="14">sees a standard Bluetooth mouse</text>
+<text x="914" y="327" fill="#3d4b59" font-size="14">no driver needed</text>
+<path d="M1025 210 L1025 260" stroke="#7d4fb3" stroke-width="2.4" stroke-dasharray="6 5"/><text x="1035" y="241" font-size="13" fill="#1b2733">Bluetooth LE</text>
+<rect x="900" y="420" width="250" height="110" rx="8" fill="#f4f7fa" stroke="#8fa3b5" stroke-width="1.5"/>
+<text x="914" y="445" font-weight="700" font-size="16" fill="#1b2733">Micro-USB (J-Link on board)</text>
+<text x="914" y="467" fill="#3d4b59" font-size="14">flashing and RTT logs</text>
+<text x="914" y="487" fill="#3d4b59" font-size="14">never connected together</text>
+<text x="914" y="507" fill="#3d4b59" font-size="14">with the battery</text>
+<path d="M740 475 L900 475" stroke="#888888" stroke-width="2.4" fill="none"/>
+<text x="752" y="469" fill="#1b2733" font-size="13" text-anchor="start">debug only</text>
+</svg>

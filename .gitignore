@@ -1,0 +1,7 @@
+build/
+build-tests/
+compile_commands.json
+CMakeUserPresets.json
+__pycache__/
+*.pyc
+.DS_Store

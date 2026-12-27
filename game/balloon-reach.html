@@ -1,0 +1,2030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balloon Reach</title>
+<!--
+  Balloon Reach: rehabilitation game for the TremorFree glove (VLSID 2026).
+  One self-contained file: no libraries, nothing from the internet. Open in Chrome or Edge.
+
+  Aim:      the mouse cursor. On the glove: tilt the hand (the glove pairs as a Bluetooth mouse; the board's
+            tremor filter drives the cursor).
+  Pop:      left click = the glove's LEFT FSR pad. "R" balloons: right click = the RIGHT FSR pad.
+  Fingers:  the 4 flex sensors (index, middle, ring, 4th) and the fist come from the glove bridge
+            (python tools/ble_control.py bridge, streams them from 127.0.0.1:8765; see tools/game_bridge.py).
+            Without the bridge: keys 1-4 bend a finger, hold Space for a fist; the glove's own scroll
+            (index up, middle down) and Back (ring) also count as those bends. The game never scrolls or
+            navigates away.
+  Piano Tiles: fingers only, bend the finger of the lane the note is in.
+  Per-balloon metrics are kept in memory, autosaved to this browser, and downloaded as CSV.
+-->
+<style>
+:root{
+  --ink:#14213d; --ink-2:#44506a; --line:#cfd8e6; --card:rgba(255,255,255,.97);
+  --primary:#1d4ed8; --primary-hover:#1e40af; --primary-ink:#fff;
+  --good:#15803d; --good-bg:#dcfce7; --warn:#b45309; --warn-bg:#fef3c7;
+  --focus:#f59e0b; --tile:#eef3fb;
+  font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#cfeaff;color:var(--ink)}
+body{font-size:19px;line-height:1.45;-webkit-user-select:none;user-select:none}
+canvas#stage{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+body.hide-cursor canvas#stage{cursor:none}
+
+/* HUD: clicks pass through to the game, except the pause button */
+#hud{position:fixed;left:0;right:0;top:0;height:64px;display:flex;align-items:center;gap:22px;padding:0 18px;
+  background:rgba(255,255,255,.74);border-bottom:1px solid rgba(20,33,61,.12);pointer-events:none;
+  font-size:22px;font-weight:600;white-space:nowrap}
+#hud[hidden]{display:none}
+#hud .grow{flex:1}
+#hud button{pointer-events:auto}
+#hudTime{min-width:7.5em;text-align:right}
+#hudBar{position:absolute;left:0;bottom:-1px;height:6px;width:0;background:var(--primary);border-radius:0 3px 3px 0}
+
+.screen[hidden]{display:none !important}
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(14,30,60,.20)}
+.card{background:var(--card);border-radius:22px;box-shadow:0 18px 50px rgba(14,30,60,.25);padding:28px 32px;
+  width:min(700px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.card.wide{width:min(980px,100%)}
+.card.center{text-align:center}
+h1{font-size:42px;line-height:1.1;margin:0 0 6px;letter-spacing:-.5px}
+h2{font-size:32px;line-height:1.15;margin:0 0 8px}
+h3{font-size:22px;margin:0 0 4px}
+p{margin:.4em 0}
+small{font-size:.8em}
+.muted{color:var(--ink-2)}
+.eyebrow{font-size:17px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--primary);margin:0 0 4px}
+.note{font-size:16px;margin-top:14px}
+kbd{font:inherit;font-weight:700;font-size:.85em;padding:0 7px;border:1.5px solid var(--line);border-bottom-width:3px;border-radius:6px;background:#fff;white-space:nowrap}
+
+.btn{font:inherit;font-size:22px;font-weight:600;min-height:66px;padding:12px 26px;border-radius:14px;
+  border:2px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--primary)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn:focus-visible{outline:4px solid var(--focus);outline-offset:3px}
+.btn.small{min-height:50px;font-size:18px;padding:8px 18px}
+.btn[aria-pressed="true"]{background:var(--tile);border-color:var(--primary)}
+.btn[hidden]{display:none}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.row .btn{flex:1 1 200px}
+.row.tight{margin-top:10px}
+.row.tight .btn{flex:1 1 150px}
+
+.title{display:flex;gap:18px;align-items:center;margin-bottom:14px}
+.logo{width:64px;height:80px;flex:none}
+.field{display:block;margin-top:16px}
+.field > span{display:block;font-weight:600;margin-bottom:6px}
+input[type=text]{font:inherit;font-size:22px;width:100%;padding:12px 14px;border-radius:12px;border:2px solid var(--line);
+  -webkit-user-select:text;user-select:text;color:var(--ink);background:#fff}
+input[type=text]:focus{outline:4px solid var(--focus);outline-offset:1px}
+.levels{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.lvl{font:inherit;min-height:70px;border-radius:14px;border:2px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;padding:6px 4px;line-height:1.15}
+.lvl b{display:block;font-size:24px}
+.lvl span{font-size:14px;color:var(--ink-2)}
+.lvl[aria-pressed="true"]{border-color:var(--primary);background:var(--tile);box-shadow:inset 0 0 0 2px var(--primary)}
+.lvl:focus-visible{outline:4px solid var(--focus);outline-offset:2px}
+.toggles{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.toggles .btn{flex:1 1 150px}
+.glove{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:14px;padding:10px 14px;border-radius:12px;background:var(--tile);font-size:16px}
+.glove .dot{width:12px;height:12px;border-radius:50%;background:#94a3b8;flex:none}
+.glove .dot.on{background:var(--good)}
+.glove .dot.warn{background:#f59e0b}
+.glove span:nth-child(2){flex:1 1 300px}
+.glove .btn{min-height:40px;font-size:16px;padding:4px 14px}
+
+.facts{list-style:none;padding:0;margin:16px auto 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:560px;text-align:left}
+.facts li{background:var(--tile);border-radius:12px;padding:10px 14px}
+.facts li.wide{grid-column:1/-1}
+.facts li span{display:block;font-size:14px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+.facts li b{font-size:21px}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0 4px}
+.stat{background:var(--tile);border-radius:14px;padding:12px 10px;text-align:center}
+.stat b{display:block;font-size:32px;line-height:1.1}
+.stat span{font-size:15px;color:var(--ink-2)}
+
+.tablewrap{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:12px}
+table.sum{border-collapse:collapse;width:100%;font-size:16px;white-space:nowrap}
+table.sum th,table.sum td{padding:8px 9px;text-align:right;border-bottom:1px solid var(--line)}
+table.sum th:first-child,table.sum td:first-child,table.sum th:nth-child(2),table.sum td:nth-child(2){text-align:left}
+table.sum.k1 th:nth-child(2),table.sum.k1 td:nth-child(2){text-align:right}
+table.sum thead th{background:#f4f7fc;font-weight:700;color:var(--ink-2);white-space:normal;vertical-align:bottom;line-height:1.2}
+table.sum tfoot td{font-weight:700;background:#f4f7fc;border-bottom:0}
+.pill{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700;font-size:17px}
+.pill.good{background:var(--good-bg);color:var(--good)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.sec{margin-top:20px}
+.sec .stats{margin-top:8px}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+
+.calbars{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin:16px 0 4px}
+.calbar{width:64px;text-align:center;font-size:14px}
+.calbar .tube{position:relative;height:150px;border-radius:12px;background:#e8eef7;overflow:hidden;border:2px solid var(--line)}
+.calbar .fill{position:absolute;left:0;right:0;bottom:0;height:0}
+.calbar .mark{position:absolute;left:0;right:0;height:3px;background:#14213d;opacity:.55;display:none}
+.calbar .mark.fist{background:#b91c1c}
+.calbar b{display:block;margin-top:6px;font-size:15px}
+.calbar span{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.calbar.gap{margin-left:14px}
+.calcount{font-size:56px;font-weight:700;color:var(--primary);line-height:1;min-height:56px}
+#calResult ul{list-style:none;padding:0;margin:10px auto;max-width:520px;text-align:left;font-size:17px}
+#calResult li{padding:4px 0;border-bottom:1px solid var(--line)}
+
+#jitterPanel{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:min(720px,calc(100% - 32px))}
+#jitterPanel .card{padding:18px 24px;text-align:center}
+#jitterPanel h2{font-size:26px}
+.jres{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;margin-top:10px}
+.jres canvas{border:1px solid var(--line);border-radius:12px;flex:none}
+.jres > div{flex:1 1 260px}
+.big{font-size:44px;font-weight:700;line-height:1.1}
+.big small{font-size:18px;font-weight:600;color:var(--ink-2)}
+table.kv{border-collapse:collapse;font-size:16px;margin-top:10px;width:100%}
+table.kv th{text-align:left;font-weight:600;color:var(--ink-2);padding:4px 10px 4px 0}
+table.kv td{text-align:right;padding:4px 0}
+.warnline{color:var(--warn);font-weight:600;font-size:16px}
+@media (max-width:560px){
+  .card{padding:20px 16px} h1{font-size:32px} .facts{grid-template-columns:1fr}
+  #hud{gap:10px;font-size:17px;padding:0 10px} #hudTime{min-width:0}
+}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="Game area"></canvas>
+
+<header id="hud" class="screen" hidden>
+  <div id="hudLevel">Level 1</div>
+  <div class="grow"></div>
+  <div id="hudScore"></div>
+  <div id="hudTime"></div>
+  <button id="btnPause" class="btn small" type="button">Pause</button>
+  <div id="hudBar"></div>
+</header>
+
+<!-- Menu -->
+<section id="menu" class="screen overlay">
+  <div class="card">
+    <div class="title">
+      <svg class="logo" viewBox="0 0 64 80" aria-hidden="true">
+        <defs><radialGradient id="lg" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ff9a9d"/><stop offset=".5" stop-color="#e5484d"/><stop offset="1" stop-color="#a3262b"/></radialGradient></defs>
+        <path d="M32 64 C 28 69, 37 73, 32 79" stroke="#44506a" stroke-width="2" fill="none"/>
+        <ellipse cx="32" cy="32" rx="26" ry="29" fill="url(#lg)" stroke="#a3262b" stroke-width="2"/>
+        <path d="M28 64 L36 64 L32 59 Z" fill="#a3262b"/>
+        <ellipse cx="21" cy="20" rx="5" ry="9" transform="rotate(-28 21 20)" fill="#fff" opacity=".6"/>
+      </svg>
+      <div>
+        <h1>Balloon Reach</h1>
+        <p class="muted">Reach, press, bend and grab to pop the balloons. With the TremorFree glove: tilt your hand to aim, press the left click pad to pop.</p>
+      </div>
+    </div>
+
+    <label class="field"><span>Player ID <small class="muted">(optional, e.g. P01)</small></span>
+      <input type="text" id="player" maxlength="24" autocomplete="off" spellcheck="false" placeholder="P01"></label>
+
+    <div class="field"><span>Start at level</span>
+      <div class="levels" id="levelPick" role="group" aria-label="Start level"></div>
+      <p id="levelDesc" class="muted"></p>
+    </div>
+
+    <div class="toggles">
+      <button id="tglSound" class="btn small" type="button" aria-pressed="false">Sound: off</button>
+      <button id="tglCursor" class="btn small" type="button" aria-pressed="true">Big cursor: on</button>
+      <button id="btnFull" class="btn small" type="button">Full screen</button>
+    </div>
+
+    <div id="gloveLine" class="glove" aria-live="polite"></div>
+
+    <div class="row">
+      <button id="btnStart" class="btn primary" type="button">Start session</button>
+      <button id="btnPiano" class="btn" type="button">Piano Tiles</button>
+    </div>
+    <div class="row tight">
+      <button id="btnJitter" class="btn small" type="button">Hold-still test</button>
+      <button id="btnCal" class="btn small" type="button" hidden>Calibrate the glove</button>
+    </div>
+
+    <p id="lastSession" class="note" hidden></p>
+    <p class="note muted">Esc pauses. No glove? Aim and click with the mouse, keys <kbd>1</kbd>–<kbd>4</kbd> bend the fingers, hold <kbd>Space</kbd> to close the hand. Every balloon is recorded; download the CSV on the results screen. Nothing leaves this computer.</p>
+  </div>
+</section>
+
+<!-- Level intro -->
+<section id="intro" class="screen overlay" hidden>
+  <div class="card center">
+    <p class="eyebrow" id="introEyebrow">Level 1 of 8</p>
+    <h2 id="introName">Warm-up</h2>
+    <ul class="facts" id="introFacts"></ul>
+    <p id="introHint" class="note muted"></p>
+    <div class="row"><button id="btnGo" class="btn primary" type="button">Start level</button></div>
+    <div class="row tight">
+      <button id="btnSoundI" class="btn small" type="button" aria-pressed="false" hidden>Sound: off</button>
+      <button id="btnIntroEnd" class="btn small" type="button">End session</button>
+    </div>
+  </div>
+</section>
+
+<!-- Level done -->
+<section id="done" class="screen overlay" hidden>
+  <div class="card center">
+    <h2 id="doneTitle">Level complete!</h2>
+    <p id="doneMsg" class="muted"></p>
+    <div class="stats" id="doneStats"></div>
+    <div class="row"><button id="btnNext" class="btn primary" type="button">Next level</button></div>
+    <div class="row tight">
+      <button id="btnRepeat" class="btn small" type="button">Play this level again</button>
+      <button id="btnSwitch" class="btn small" type="button">Piano Tiles</button>
+      <button id="btnFinish" class="btn small" type="button">Finish and see results</button>
+    </div>
+  </div>
+</section>
+
+<!-- Pause -->
+<section id="pauseScr" class="screen overlay" hidden>
+  <div class="card center">
+    <h2>Paused</h2>
+    <p class="muted">The clock is stopped. Take a rest.</p>
+    <div class="row"><button id="btnResume" class="btn primary" type="button">Resume</button></div>
+    <div class="row tight">
+      <button id="btnSoundP" class="btn small" type="button" aria-pressed="false">Sound: off</button>
+      <button id="btnEndLevel" class="btn small" type="button">End this level</button>
+      <button id="btnEndSession" class="btn small" type="button">End session</button>
+    </div>
+  </div>
+</section>
+
+<!-- Glove calibration: open hand, then a comfortable fist -->
+<section id="calib" class="screen overlay" hidden>
+  <div class="card center">
+    <p class="eyebrow">Glove calibration</p>
+    <h2 id="calTitle">Calibrate the glove</h2>
+    <p id="calText" class="muted"></p>
+    <div class="calcount" id="calCount"></div>
+    <div class="calbars" id="calBars"></div>
+    <div id="calResult"></div>
+    <div class="row"><button id="btnCalGo" class="btn primary" type="button">Start</button></div>
+    <div class="row tight"><button id="btnCalSkip" class="btn small" type="button">Skip</button></div>
+  </div>
+</section>
+
+<!-- Summary -->
+<section id="summary" class="screen overlay" hidden>
+  <div class="card wide">
+    <h2>Session results</h2>
+    <p id="sumMeta" class="muted"></p>
+    <div class="stats" id="sumTotals"></div>
+    <div class="tablewrap"><table class="sum" id="sumTable"></table></div>
+    <div id="sumSections"></div>
+    <div class="row">
+      <button id="btnCsv" class="btn primary" type="button">Download CSV</button>
+      <button id="btnSumCsv" class="btn" type="button">Download summary</button>
+    </div>
+    <div class="row tight">
+      <button id="btnSumJitter" class="btn small" type="button">Hold-still test</button>
+      <button id="btnNew" class="btn small" type="button">Back to menu</button>
+    </div>
+    <p id="sumNote" class="note muted"></p>
+  </div>
+</section>
+
+<!-- Hold-still test: instructions at the top, target in the middle of the canvas -->
+<section id="jitterPanel" class="screen" hidden>
+  <div class="card">
+    <h2>Hold-still test</h2>
+    <p id="jMsg"></p>
+    <div class="row tight"><button id="btnJBack" class="btn small" type="button">Back (Esc)</button></div>
+  </div>
+</section>
+
+<section id="jitterDone" class="screen overlay" hidden>
+  <div class="card wide">
+    <h2>Hold-still result</h2>
+    <div class="jres">
+      <canvas id="jPlot" width="280" height="280" aria-label="Cursor trace around its mean position"></canvas>
+      <div id="jNums"></div>
+    </div>
+    <div class="row">
+      <button id="btnJAgain" class="btn primary" type="button">Run again</button>
+      <button id="btnJCsv" class="btn" type="button">Download trace CSV</button>
+      <button id="btnJMenu" class="btn" type="button">Menu</button>
+    </div>
+  </div>
+</section>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- small helpers ---------- */
+const TAU = Math.PI * 2;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+const hyp = Math.hypot;
+const r1 = v => Math.round(v * 10) / 10;
+const r3 = v => Math.round(v * 1000) / 1000;
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const i16 = v => clamp(Math.round(+v || 0), -32768, 32767);
+const T0 = (typeof performance.timeOrigin === 'number' && performance.timeOrigin > 0)
+  ? performance.timeOrigin : Date.now() - performance.now();
+const perfToEpoch = t => T0 + t;
+function localISO(ms) {           // local time with UTC offset, e.g. 2026-12-08T14:03:22.123+05:30
+  const d = new Date(ms), off = -d.getTimezoneOffset(), ao = Math.abs(off);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}${off >= 0 ? '+' : '-'}${pad(Math.floor(ao / 60))}:${pad(ao % 60)}`;
+}
+function stampOf(ms) { const d = new Date(ms); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; }
+function niceDate(ms) { return new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+const fin = a => a.filter(Number.isFinite);
+const mean = a => { const f = fin(a); return f.length ? f.reduce((x, y) => x + y, 0) / f.length : NaN; };
+function median(a) { const s = fin(a).sort((x, y) => x - y); if (!s.length) return NaN; const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+const num = v => (v === '' || v === null || v === undefined) ? NaN : +v;
+const fmtS = ms => Number.isFinite(ms) ? (ms / 1000).toFixed(2) + ' s' : '–';
+const fmtMs = ms => Number.isFinite(ms) ? Math.round(ms) + ' ms' : '–';
+const fmtPx = v => Number.isFinite(v) ? v.toFixed(1) + ' px' : '–';
+const fmtPct = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '–';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/* ---------- fingers, pads, balloon kinds ---------- */
+// The glove's 4th flex sensor (firmware CURSOR_FLEX_4TH). Change the wording here if it sits on a named finger.
+const FINGER4_NAME = '4th finger';
+const FINGERS = [
+  { key: 'index',  label: 'Index',  phrase: 'index finger',  base: '#1f6fe0', light: '#8ab9ff', dark: '#14479a' },
+  { key: 'middle', label: 'Middle', phrase: 'middle finger', base: '#2fa46c', light: '#86e0b0', dark: '#1b6b45' },
+  { key: 'ring',   label: 'Ring',   phrase: 'ring finger',   base: '#e08a00', light: '#ffd27a', dark: '#8f5800' },
+  { key: '4th',    label: '4th',    phrase: FINGER4_NAME,    base: '#8e4ec6', light: '#c9a2ee', dark: '#5b2c86' },
+];
+const COLOR = {
+  padL: { base: '#0e9f9a', light: '#7fe0db', dark: '#086b67' },
+  padR: { base: '#d6409f', light: '#f59bd2', dark: '#932667' },
+  grab: { base: '#64748b', light: '#cbd5e1', dark: '#334155' },
+  reachMixed: { base: '#e5484d', light: '#ff9a9d', dark: '#a3262b' },
+};
+const TYPE_NAME = { reach: 'reach', padL: 'pad_left', padR: 'pad_right', finger: 'finger', grab: 'grab', note: 'note' };
+const kindCode = b => b.kind === 'finger' ? 1 + b.finger : b.kind === 'note' ? 11 + b.finger : ({ reach: 0, grab: 5, padL: 6, padR: 7 })[b.kind];
+const DONE = new Set(['popped', 'delivered', 'played']);
+// Bend = 0 with the hand open, 1 with the calibrated fist. Two thresholds so noise can't make a finger chatter.
+const BEND_ON = 0.5, BEND_OFF = 0.3, FIST_ON = 0.55, FIST_OFF = 0.3;
+const METER_RIGHT = 228, METER_TOP = 160;   // hand meter box: x 14..228, bottom 160 px of the screen
+
+/* ---------- levels ---------- */
+// Radius is a fraction of the play area's short side, clamped to [rMin, rMax] CSS px.
+// The hit area is larger than the drawn balloon: hitR = 1.2 r + 6 px. One new mechanic per level (3, 4, 5).
+const LEVELS = [
+  { n: 1, name: 'Warm-up',        size: 'Very big', move: 'Stay still',        rFrac: .12,  rMin: 70, rMax: 130, onScreen: 1, motion: 'still', speed: 0,  sway: 0,  goal: 8,  timeLimit: 0,  kinds: { reach: 1 }, how: 'Point at the balloon and click (glove: left pad)' },
+  { n: 2, name: 'Slow drift',     size: 'Big',      move: 'Drift slowly',      rFrac: .09,  rMin: 56, rMax: 100, onScreen: 2, motion: 'drift', speed: 18, sway: 0,  goal: 10, timeLimit: 0,  kinds: { reach: 1 }, how: 'Point at the balloon and click (glove: left pad)' },
+  { n: 3, name: 'Left or right',  size: 'Big',      move: 'Stay still',        rFrac: .09,  rMin: 56, rMax: 100, onScreen: 1, motion: 'still', speed: 0,  sway: 0,  goal: 10, timeLimit: 0,  kinds: { padL: 1, padR: 1 }, balanced: true, how: '"L" balloon: left pad (left click). "R" balloon: right pad (right click)' },
+  { n: 4, name: 'Finger balloons', size: 'Big',     move: 'Stay still',        rFrac: .10,  rMin: 60, rMax: 110, onScreen: 1, motion: 'still', speed: 0,  sway: 0,  goal: 12, timeLimit: 0,  kinds: { finger: 1 }, balanced: true, how: 'Put the cursor on the balloon, then bend the finger it shows' },
+  { n: 5, name: 'Grab and carry', size: 'Big',      move: 'Stay still',        rFrac: .085, rMin: 54, rMax: 96,  onScreen: 1, motion: 'still', speed: 0,  sway: 0,  goal: 6,  timeLimit: 0,  kinds: { grab: 1 }, how: 'Close your hand on the balloon, carry it to the basket, open your hand' },
+  { n: 6, name: 'Rising',         size: 'Medium',   move: 'Float up slowly',   rFrac: .07,  rMin: 44, rMax: 80,  onScreen: 3, motion: 'rise',  speed: 35, sway: 14, goal: 0,  timeLimit: 60, kinds: { reach: 1 }, how: 'Point at the balloon and click (glove: left pad)' },
+  { n: 7, name: 'Breeze',         size: 'Small',    move: 'Float up and sway', rFrac: .055, rMin: 36, rMax: 64,  onScreen: 3, motion: 'rise',  speed: 55, sway: 28, goal: 0,  timeLimit: 45, kinds: { reach: 1 }, how: 'Point at the balloon and click (glove: left pad)' },
+  { n: 8, name: 'Mixed',          size: 'Medium',   move: 'Float up slowly',   rFrac: .075, rMin: 48, rMax: 86,  onScreen: 3, motion: 'rise',  speed: 24, sway: 12, goal: 0,  timeLimit: 75, kinds: { reach: 3, padL: 1, padR: 1, finger: 3, grab: 1.5 }, how: 'Every kind at once: click, left/right pad, finger bends and grabbing' },
+];
+// Piano Tiles: fingers only. Gentle = each note waits at the line (as in the team's FlexPlay); the others keep moving.
+const PIANO = [
+  { n: 'P1', idx: 1, piano: true, name: 'Piano Tiles · Gentle', short: 'Gentle', notes: 16, wait: true,  fallS: 2.2, gapS: 0,    move: 'Each note waits at the line for you' },
+  { n: 'P2', idx: 2, piano: true, name: 'Piano Tiles · Steady', short: 'Steady', notes: 20, wait: false, fallS: 3.2, gapS: 1.7,  move: 'Notes keep moving: play each one on the line' },
+  { n: 'P3', idx: 3, piano: true, name: 'Piano Tiles · Quick',  short: 'Quick',  notes: 24, wait: false, fallS: 2.3, gapS: 1.15, move: 'Faster notes, closer together' },
+];
+const PIANO_FREQ = [523.25, 587.33, 659.25, 783.99];
+const hasKind = (L, k) => !!(L && L.kinds && L.kinds[k]);
+const onlyKind = (L, k) => hasKind(L, k) && Object.keys(L.kinds).length === 1;
+const usesFingers = L => !!L && (L.piano || hasKind(L, 'finger') || hasKind(L, 'grab'));
+const usesPads = L => hasKind(L, 'padL') || hasKind(L, 'padR');
+const usesClicks = L => hasKind(L, 'reach') || usesPads(L);
+function goalText(L) {
+  if (L.piano) return `Play ${L.notes} notes`;
+  if (!L.goal) return Object.keys(L.kinds).length > 1 ? 'Finish as many as you can' : 'Pop as many as you can';
+  return onlyKind(L, 'grab') ? `Carry ${L.goal} balloons to the basket` : `Pop ${L.goal} balloons`;
+}
+const timeText = L => L.timeLimit ? `${L.timeLimit} seconds` : 'No time limit';
+
+const PALETTE = [
+  { base: '#e5484d', light: '#ff9a9d', dark: '#a3262b' },
+  { base: '#f76b15', light: '#ffb27a', dark: '#b14a08' },
+  { base: '#f5b800', light: '#ffe17a', dark: '#9a7300' },
+  { base: '#2fa46c', light: '#86e0b0', dark: '#1b6b45' },
+  { base: '#8e4ec6', light: '#c9a2ee', dark: '#5b2c86' },
+  { base: '#d6409f', light: '#f59bd2', dark: '#932667' },
+  { base: '#1f6fe0', light: '#8ab9ff', dark: '#14479a' },
+];
+let lastColor = -1;
+function pickColor() { let i; do { i = Math.floor(Math.random() * PALETTE.length); } while (i === lastColor); lastColor = i; return PALETTE[i]; }
+
+/* ---------- state ---------- */
+const HUD_H = 64;
+const SKEY = 'balloonReach.settings.v1', LKEY = 'balloonReach.lastSession.v1', CKEY = 'balloonReach.calibration.v1';
+const S = {
+  mode: 'menu',                       // menu | intro | calib | play | paused | between | summary | jitter | jitterDone
+  settings: { sound: false, bigCursor: true, startLevel: 1, player: '' },
+  session: null, level: null, round: 0, intro: null,
+  radius: 60, hitR: 78,
+  balloons: [], effects: [],
+  levelStartReal: 0, pauseStartReal: 0, elapsed: 0, spawnAt: null,
+  balloonNo: 0, pendingMisses: 0, lastResolved: null, roundStats: null,
+  kindQueue: [], lastFinger: -1, held: null, basket: null, piano: null, after: [],
+  cal: null,                          // glove calibration in use: { open[4], fist[4], ok[4], note[4], at, source }
+};
+const P = { x: -1, y: -1, has: false, overCanvas: false, inWindow: false };   // latest pointer position (CSS px)
+const JRES = [];                                                              // hold-still results this visit
+// Finger input, merged from the glove (bridge), keys 1-4 / Space and the glove's scroll/Back.
+const FI = {
+  bend: [0, 0, 0, 0], src: ['', '', '', ''], on: [false, false, false, false], fist: false, fistSrc: '',
+  glove: [0, 0, 0, 0], key: [0, 0, 0, 0], keyDown: [false, false, false, false], keyUntil: [0, 0, 0, 0],
+  space: false, spaceUntil: 0, fbUntil: [0, 0, 0], fbRing: false,
+};
+// Glove bridge (tools/game_bridge.py): flex/FSR in over Server-Sent Events, game events out over HTTP POST.
+const BR = { base: null, es: null, state: 'off', source: '', status: null, raw: [0, 0, 0, 0], fsr: [0, 0], lastAt: 0,
+  n: 0, q: [], sending: false, seq: 0, sent: 0, failed: 0 };
+const bridgeLive = () => BR.state === 'connected' && performance.now() - BR.lastAt < 1500;
+const gloveFingers = () => bridgeLive() && !!S.cal;
+
+(function loadSettings() {
+  try {
+    const s = JSON.parse(lsGet(SKEY) || 'null');
+    if (s) {
+      S.settings.bigCursor = s.bigCursor !== false;
+      S.settings.startLevel = clamp(Math.round(+s.startLevel) || 1, 1, LEVELS.length);
+      S.settings.player = String(s.player || '').slice(0, 24);
+    }
+  } catch (_) {}
+})();   // sound is deliberately not remembered: it starts off every time
+const saveSettings = () => lsSet(SKEY, JSON.stringify({ bigCursor: S.settings.bigCursor, startLevel: S.settings.startLevel, player: S.settings.player }));
+
+/* ---------- canvas ---------- */
+const canvas = $('stage'), ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1, skyGrad = null, nightGrad = null;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  skyGrad = ctx.createLinearGradient(0, 0, 0, H);
+  skyGrad.addColorStop(0, '#8fcdfb'); skyGrad.addColorStop(.6, '#cdeaff'); skyGrad.addColorStop(1, '#eef8ff');
+  nightGrad = ctx.createLinearGradient(0, 0, 0, H);
+  nightGrad.addColorStop(0, '#1b1036'); nightGrad.addColorStop(1, '#0b0718');
+  for (const b of S.balloons) {
+    if (b.kind === 'note' || b.held) continue;
+    if (b.motion === 'rise') b.baseX = clamp(b.baseX, b.r + b.sway, Math.max(b.r + b.sway, W - b.r - b.sway));
+    else { b.x = clamp(b.x, b.r, Math.max(b.r, W - b.r)); b.y = clamp(b.y, HUD_H + b.r, Math.max(HUD_H + b.r, H - b.r * 1.15)); }
+  }
+  if (S.basket) placeBasket(S.basket.x);
+  if (S.piano) pianoLayout();
+}
+window.addEventListener('resize', resize);
+
+const clouds = Array.from({ length: 6 }, () => ({ x: Math.random(), y: .08 + Math.random() * .8, s: .6 + Math.random() * .9, v: .003 + Math.random() * .006 }));
+const deco = Array.from({ length: 7 }, (_, i) => ({ x: (i + .5) / 7 + rand(-.04, .04), y: Math.random(), r: rand(26, 46), v: rand(.015, .03), phase: rand(0, TAU), color: PALETTE[i % PALETTE.length], age: 9, sway: 0 }));
+const stars = Array.from({ length: 60 }, () => ({ x: Math.random(), y: Math.random() * .7, p: rand(0, TAU) }));
+
+/* ---------- sound (Web Audio, synthesised, off by default) ---------- */
+let AC = null, noiseBuf = null;
+function sound(kind, arg) {
+  if (!S.settings.sound) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+    const t = AC.currentTime;
+    const tone = (f0, f1, dur, vol, type = 'sine', at = t) => {
+      const o = AC.createOscillator(), g = AC.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + dur * .8);
+      g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + .01); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+      o.connect(g).connect(AC.destination); o.start(at); o.stop(at + dur + .02);
+    };
+    if (kind === 'pop') {
+      if (!noiseBuf) {
+        noiseBuf = AC.createBuffer(1, Math.floor(AC.sampleRate * .12), AC.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+      }
+      const src = AC.createBufferSource(), bp = AC.createBiquadFilter(), g = AC.createGain();
+      src.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = .8; g.gain.value = .55;
+      src.connect(bp).connect(g).connect(AC.destination); src.start(t);
+      tone(620, 1240, .16, .22);
+    } else if (kind === 'miss') tone(240, 200, .09, .06, 'triangle');
+    else if (kind === 'wrong') tone(196, 185, .16, .07, 'sine');
+    else if (kind === 'grab') tone(392, 523, .12, .12, 'triangle');
+    else if (kind === 'drop') tone(330, 220, .2, .09, 'triangle');
+    else if (kind === 'deliver') [659, 880].forEach((f, i) => tone(f, f * 1.01, .22, .14, 'sine', t + i * .1));
+    else if (kind === 'note') tone(PIANO_FREQ[arg] || 523, (PIANO_FREQ[arg] || 523) * 1.002, .55, .18, 'triangle');
+    else if (kind === 'level') [523, 659, 784].forEach((f, i) => tone(f, f * 1.01, .25, .15, 'sine', t + i * .12));
+  } catch (_) {}
+}
+
+/* ---------- screens ---------- */
+const SCREENS = ['menu', 'intro', 'done', 'pauseScr', 'summary', 'jitterPanel', 'jitterDone', 'calib'];
+function showScreen(id, focusId) {
+  for (const s of SCREENS) $(s).hidden = (s !== id);
+  if (P.has) P.overCanvas = document.elementFromPoint(P.x, P.y) === canvas;   // cursor may be resting where a button was
+  if (focusId) { const el = $(focusId); if (el) el.focus({ preventScroll: true }); }
+  else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function setMode(m) {
+  S.mode = m;
+  document.body.classList.toggle('hide-cursor', (m === 'play' && (S.settings.bigCursor || (S.level && S.level.piano))) || (m === 'jitter' && S.settings.bigCursor));
+  $('hud').hidden = !(m === 'play' || m === 'paused' || m === 'between');
+  if (m !== 'menu' && m !== 'summary' && m !== 'jitterDone') ensureTrap();
+}
+
+/* ---------- glove bridge ---------- */
+function bridgeCandidates() {
+  let q = null;
+  try { q = new URLSearchParams(location.search).get('bridge'); } catch (_) {}
+  if (q === 'off') return [];
+  if (q) return [q.replace(/\/+$/, '')];
+  const out = [];
+  if (/^https?:$/.test(location.protocol) && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) out.push(location.origin);
+  if (!out.includes('http://127.0.0.1:8765')) out.push('http://127.0.0.1:8765');
+  return out;
+}
+async function probeBridge() {
+  if (BR.state === 'connected' || BR.state === 'probing' || BR.state === 'connecting' || BR.state === 'reconnecting') return;
+  const cands = bridgeCandidates();
+  if (!cands.length) { BR.state = 'off'; refreshGloveLine(); return; }
+  BR.state = 'probing'; refreshGloveLine();
+  for (const base of cands) {
+    try {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 1500);
+      const r = await fetch(base + '/status', { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(tm);
+      if (r.ok) { const s = await r.json(); if (s && s.source) { openStream(base, s); return; } }
+    } catch (_) {}
+  }
+  BR.state = 'absent'; refreshGloveLine();
+}
+function openStream(base, status) {
+  BR.base = base; BR.status = status; BR.source = status.source; BR.state = 'connecting';
+  try { if (BR.es) BR.es.close(); } catch (_) {}
+  const es = new EventSource(base + '/stream');
+  BR.es = es;
+  es.addEventListener('hello', e => {
+    try { BR.source = JSON.parse(e.data).source || BR.source; } catch (_) {}
+    BR.state = 'connected'; refreshGloveLine();
+  });
+  es.addEventListener('status', e => { try { BR.status = JSON.parse(e.data); } catch (_) {} if (S.mode === 'menu') refreshGloveLine(); });
+  es.onmessage = e => onBridgeSample(e.data);
+  es.onerror = () => {
+    if (es.readyState === 2) { BR.state = 'absent'; BR.es = null; }   // closed for good
+    else BR.state = 'reconnecting';                                   // EventSource tries again by itself
+    refreshGloveLine();
+  };
+}
+function onBridgeSample(text) {
+  let a;
+  try { a = JSON.parse(text); } catch (_) { return; }
+  if (!Array.isArray(a) || a.length < 9) return;
+  const now = performance.now(), dt = BR.lastAt ? clamp((now - BR.lastAt) / 1000, 0, .25) : .01;
+  BR.lastAt = now; BR.n++;
+  for (let i = 0; i < 4; i++) BR.raw[i] = +a[2 + i] || 0;
+  BR.fsr[0] = +a[6] || 0; BR.fsr[1] = +a[7] || 0;
+  if (S.cal) {
+    const al = 1 - Math.exp(-dt / .03);                 // light smoothing, ~30 ms
+    for (let i = 0; i < 4; i++) {
+      const span = S.cal.fist[i] - S.cal.open[i];
+      const v = S.cal.ok[i] && Math.abs(span) >= 1 ? clamp((BR.raw[i] - S.cal.open[i]) / span, -.2, 1.5) : 0;
+      FI.glove[i] += (v - FI.glove[i]) * al;
+    }
+  }
+  if (S.mode === 'calib') calSample(now);
+  if (S.mode === 'play') {
+    const p = Math.max(BR.fsr[0], BR.fsr[1]);
+    for (const b of S.balloons) if (!b.done) b.padPeak = Math.max(b.padPeak || 0, p);
+  }
+}
+// Game events to the board (BLE_GAME_EVT_*, src/ble_app.h): one POST at a time, in order, never blocking the game.
+function sendEvt(type, a0 = 0, a1 = 0, a2 = 0, a3 = 0) {
+  if (!BR.base || BR.state !== 'connected') return;
+  if (BR.q.length > 300) BR.q.shift();
+  BR.seq = (BR.seq + 1) & 0xffff;
+  BR.q.push({ type, seq: BR.seq, t_ms: Math.round(performance.now()) >>> 0, a0: i16(a0), a1: i16(a1), a2: i16(a2), a3: i16(a3) });
+  pumpEvents();
+}
+async function pumpEvents() {
+  if (BR.sending) return;
+  BR.sending = true;
+  while (BR.q.length && BR.base) {
+    const ev = BR.q.shift();
+    try {   // text/plain keeps it a "simple" request: no CORS preflight
+      const r = await fetch(BR.base + '/event', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(ev) });
+      if (r.ok) BR.sent++; else BR.failed++;
+    } catch (_) { BR.failed++; }
+  }
+  BR.sending = false;
+}
+
+/* ---------- finger input ---------- */
+function usableFingers() {
+  const f = gloveFingers() ? [0, 1, 2, 3].filter(i => S.cal.ok[i]) : [0, 1, 2, 3];
+  return f.length ? f : [0, 1, 2, 3];
+}
+function updateFingers(now, dt) {
+  const gl = gloveFingers(), kA = 1 - Math.exp(-dt / .05);
+  for (let i = 0; i < 4; i++) {
+    const kt = (FI.keyDown[i] || now < FI.keyUntil[i] || FI.space || now < FI.spaceUntil) ? 1 : 0;
+    FI.key[i] += (kt - FI.key[i]) * kA;
+    let v = gl ? FI.glove[i] : 0, s = 'glove';
+    if (FI.key[i] > .02 && FI.key[i] > v) { v = FI.key[i]; s = 'keys'; }
+    if (i < 3 && (now < FI.fbUntil[i] || (i === 2 && FI.fbRing)) && v < 1) { v = 1; s = 'glove_hid'; }   // the glove's own scroll / Back bindings
+    FI.bend[i] = v; FI.src[i] = s;
+  }
+  const play = S.mode === 'play' && S.level;
+  for (let i = 0; i < 4; i++) {
+    if (!FI.on[i] && FI.bend[i] >= BEND_ON) { FI.on[i] = true; if (play) onBend(i, now, FI.src[i]); }
+    else if (FI.on[i] && FI.bend[i] < BEND_OFF) FI.on[i] = false;
+  }
+  const m = mean(FI.bend), lo = Math.min(...FI.bend);
+  if (!FI.fist && m >= FIST_ON && lo >= BEND_OFF) {
+    FI.fist = true;
+    FI.fistSrc = FI.src.includes('keys') ? 'keys' : FI.src.every(s => s === 'glove') ? 'glove' : FI.src.join('+');
+    if (play) onFist(now);
+  } else if (FI.fist && m < FIST_OFF) { FI.fist = false; if (play) onOpen(now); }
+  if (play) trackPeaks();
+}
+// Peak bend of the asked finger, and how far the other fingers moved while it bent (finger isolation).
+// Other fingers count only once the asked finger has started to bend (> ONSET), so a finger still relaxing
+// from the previous balloon is not charged. Tracking goes on after the pop until the finger relaxes (max 1 s).
+const ONSET = 0.2;
+function trackOne(o, f) {
+  o.peak = Math.max(o.peak, FI.bend[f]);
+  if (FI.bend[f] > ONSET) for (let j = 0; j < 4; j++) if (j !== f) o.other = Math.max(o.other, FI.bend[j]);
+}
+function trackPeaks() {
+  const hov = hoverBalloon(b => b.kind === 'finger');
+  if (hov) trackOne(hov, hov.finger);
+  if (S.held) S.held.peak = Math.max(S.held.peak, mean(FI.bend));
+  if (S.level.piano) for (const n of S.balloons) if (!n.done && noteInWindow(n)) trackOne(n, n.finger);
+  const now = performance.now();
+  S.after = S.after.filter(a => {
+    if (now > a.until || FI.bend[a.f] < BEND_OFF) return false;
+    trackOne(a, a.f);
+    a.row.peak_bend = r3(a.peak); a.row.other_finger_peak = r3(a.other);
+    return true;
+  });
+}
+function hoverBalloon(filter) {
+  if (!P.has || !P.inWindow || !P.overCanvas) return null;
+  let best = null, bd = Infinity;
+  for (const b of S.balloons) {
+    if (b.done || b.held || b.kind === 'note' || (filter && !filter(b))) continue;
+    const d = hyp(P.x - b.x, P.y - b.y);
+    if (d <= b.hitR && d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+function onBend(i, t, src) {
+  if (S.level.piano) { pianoBend(i, t, src); return; }
+  const b = hoverBalloon(o => o.kind === 'finger');
+  if (!b) return;
+  if (b.finger === i) {
+    b.peak = Math.max(b.peak, FI.bend[i]);
+    b.clickX = P.x; b.clickY = P.y; b.atX = b.x; b.atY = b.y; b.err = hyp(P.x - b.x, P.y - b.y); b.input = src;
+    finishBalloon(b, 'popped', t);
+  } else {
+    b.wrongFinger++; b.shakeT = .45; sound('wrong');
+    hintFx(b.x, b.y - b.r * 1.5, `That was the ${FINGERS[i].phrase}`);
+    sendEvt('miss', b.no, 4, i + 1, kindCode(b));
+  }
+}
+function onFist(t) {
+  if (S.level.piano || S.held) return;
+  const b = hoverBalloon(o => o.kind === 'grab');
+  if (!b) return;
+  S.held = b; b.held = true; b.grabs++; b.grabReal = t; b.input = FI.fistSrc;
+  if (b.firstGrabReal == null) { b.firstGrabReal = t; b.grabX = P.x; b.grabY = P.y; b.grabBX = b.x; b.grabBY = b.y; b.grabErr = hyp(P.x - b.x, P.y - b.y); }
+  sound('grab');
+  sendEvt('mark', 4, b.no);
+}
+function onOpen(t) {
+  const b = S.held;
+  if (!b) return;
+  S.held = null; b.held = false;
+  if (inBasket(P.x, P.y)) {
+    finishBalloon(b, 'delivered', t);
+    sendEvt('mark', 5, b.no, 1);
+    placeBasket(S.basket.x, true);
+  } else {
+    b.drops++; sound('drop'); hintFx(b.x, b.y - b.r * 1.5, 'Dropped. Grab it again');
+    if (b.motion === 'rise') b.baseX = b.x - b.sway * Math.sin(TAU * .22 * b.age + b.phase);
+    else { b.x = clamp(b.x, b.r + 8, W - b.r - 8); b.y = clamp(b.y, HUD_H + b.r + 8, H - b.r * 1.15 - 8); }
+    sendEvt('mark', 5, b.no, 0);
+    sendEvt('miss', b.no, 6, 0, kindCode(b));
+  }
+}
+
+/* ---------- menu ---------- */
+function buildLevelPicker() {
+  const box = $('levelPick'); box.innerHTML = '';
+  for (const L of LEVELS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'lvl'; b.dataset.n = L.n;
+    b.innerHTML = `<b>${L.n}</b><span>${esc(L.name)}</span>`;
+    b.addEventListener('click', () => { S.settings.startLevel = L.n; saveSettings(); refreshMenu(); });
+    box.appendChild(b);
+  }
+}
+function levelSentence(L) {
+  return `Level ${L.n}, ${L.name}: ${L.size.toLowerCase()} balloons that ${L.move.toLowerCase()}. ${L.how}. ${goalText(L)}. ${timeText(L)}.`;
+}
+function refreshMenu() {
+  for (const b of $('levelPick').children) b.setAttribute('aria-pressed', String(+b.dataset.n === S.settings.startLevel));
+  $('levelDesc').textContent = levelSentence(LEVELS[S.settings.startLevel - 1]);
+  setSoundLabels();
+  $('tglCursor').textContent = 'Big cursor: ' + (S.settings.bigCursor ? 'on' : 'off');
+  $('tglCursor').setAttribute('aria-pressed', String(S.settings.bigCursor));
+  refreshGloveLine();
+  const ls = $('lastSession'); let last = null;
+  try { last = JSON.parse(lsGet(LKEY) || 'null'); } catch (_) {}
+  if (last && Array.isArray(last.rows) && last.rows.length) {
+    ls.hidden = false;
+    ls.innerHTML = `Last saved session: <b>${esc(last.player || 'no ID')}</b>, ${esc(niceDate(last.started))}, ${last.rows.length} rows. `;
+    const a = document.createElement('button');
+    a.type = 'button'; a.className = 'btn small'; a.textContent = 'Download its CSV'; a.style.marginLeft = '6px';
+    a.addEventListener('click', () => downloadText(csvName(last.player, last.started), toCSV(last.rows)));
+    ls.appendChild(a);
+  } else ls.hidden = true;
+}
+function refreshGloveLine() {
+  const el = $('gloveLine');
+  const st = BR.state, s = BR.status || {};
+  let dot = '', txt;
+  if (st === 'connected') {
+    const rate = Number.isFinite(+s.rate) ? `${Math.round(+s.rate)} finger readings/s` : '';
+    if (BR.source === 'fake') { dot = 'on'; txt = `Glove bridge: simulated hand (--fake), ${rate}.`; }
+    else if (s.connected) {
+      const low = (+s.rate || 0) < 20;
+      dot = low ? 'warn' : 'on';
+      txt = `Glove connected through the bridge, ${rate}${low ? ' (low: finger detection will lag)' : ''}.`;
+    } else { dot = 'warn'; txt = 'Glove bridge running, waiting for the glove to connect.'; }
+    txt += S.cal ? ' Calibrated.' : ' It is calibrated when you start.';
+  } else if (st === 'probing' || st === 'connecting') txt = 'Looking for the glove bridge…';
+  else if (st === 'reconnecting') { dot = 'warn'; txt = 'Glove bridge lost, trying again…'; }
+  else txt = 'No glove bridge: fingers on keys 1–4, fist on Space (the glove’s scroll and Back also count as index, middle and ring bends).';
+  el.innerHTML = `<span class="dot ${dot}"></span><span>${esc(txt)}</span>` +
+    (st === 'absent' ? '<button class="btn small" type="button" data-act="look">Look again</button>' : '');
+  $('btnCal').hidden = st !== 'connected';
+}
+function setSoundLabels() {
+  for (const id of ['tglSound', 'btnSoundP', 'btnSoundI']) {
+    $(id).textContent = 'Sound: ' + (S.settings.sound ? 'on' : 'off');
+    $(id).setAttribute('aria-pressed', String(S.settings.sound));
+  }
+}
+function toggleSound() { S.settings.sound = !S.settings.sound; setSoundLabels(); if (S.settings.sound) sound('pop'); }
+function backToMenu() {
+  S.balloons = []; S.effects = []; S.held = null; S.piano = null; S.basket = null;
+  setMode('menu'); refreshMenu(); showScreen('menu', 'btnStart');
+  if (BR.state === 'off' || BR.state === 'absent') probeBridge();
+}
+const cleanId = s => String(s || '').trim().replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 24);
+
+/* ---------- calibration ---------- */
+const CAL_OPEN_MS = 2500, CAL_FIST_MS = 3000, CAL_OPEN_SETTLE = 600, CAL_FIST_SETTLE = 1000;
+const CAL_MIN_SPAN = 250, CAL_MAX_NOISE = 50;      // raw ADC counts
+const C = { step: 'intro', t0: 0, open: [], fist: [], then: null, result: null, lastCount: '' };
+function calStore() { try { return JSON.parse(lsGet(CKEY) || '{}') || {}; } catch (_) { return {}; } }
+function savedCal(player) { const c = calStore()[cleanId(player) || 'anon']; return c && c.source === BR.source && Array.isArray(c.open) ? c : null; }
+function saveCal(player, cal) { const st = calStore(); st[cleanId(player) || 'anon'] = cal; lsSet(CKEY, JSON.stringify(st)); }
+// Before a session (or Piano Tiles): calibrate if the glove is streaming; otherwise go straight on.
+function withCalibration(then) {
+  if (!bridgeLive() || (S.session && S.session.calibrated)) { then(); return; }
+  startCalib(then);
+}
+function startCalib(then) {
+  C.then = then || backToMenu; C.step = 'intro'; C.result = null;
+  setMode('calib'); buildCalBars(); calRender(); showScreen('calib', 'btnCalGo');
+}
+function buildCalBars() {
+  const box = $('calBars');
+  const parts = FINGERS.map((f, i) => `<div class="calbar"><div class="tube"><div class="fill" style="background:${f.base}"></div><div class="mark open"></div><div class="mark fist"></div></div><b>${esc(f.label)}</b><span id="calV${i}">–</span></div>`);
+  parts.push(...['Left pad', 'Right pad'].map((n, j) => `<div class="calbar${j ? '' : ' gap'}"><div class="tube"><div class="fill" style="background:${j ? COLOR.padR.base : COLOR.padL.base}"></div></div><b>${n}</b><span id="calP${j}">–</span></div>`));
+  box.innerHTML = parts.join('');
+}
+function updateCalBars() {
+  const bars = $('calBars').children, live = bridgeLive();
+  for (let i = 0; i < 6; i++) {
+    const v = i < 4 ? BR.raw[i] : BR.fsr[i - 4];
+    bars[i].querySelector('.fill').style.height = (live ? clamp(v / 4095, 0, 1) * 100 : 0).toFixed(1) + '%';
+    $(i < 4 ? 'calV' + i : 'calP' + (i - 4)).textContent = live ? String(Math.round(v)) : '–';
+    if (i < 4 && C.result && Number.isFinite(C.result.open[i])) {
+      const mo = bars[i].querySelector('.mark.open'), mf = bars[i].querySelector('.mark.fist');
+      mo.style.display = mf.style.display = 'block';
+      mo.style.bottom = (C.result.open[i] / 4095 * 100).toFixed(1) + '%';
+      mf.style.bottom = (C.result.fist[i] / 4095 * 100).toFixed(1) + '%';
+    }
+  }
+}
+function calRender() {
+  const saved = savedCal(S.settings.player), go = $('btnCalGo'), skip = $('btnCalSkip');
+  $('calResult').innerHTML = ''; $('calCount').textContent = '';
+  go.hidden = false; skip.hidden = false;
+  if (C.step === 'intro') {
+    $('calTitle').textContent = 'Calibrate the glove';
+    $('calText').textContent = 'Rest your forearm. First keep the hand open and relaxed, then make a comfortable fist: about 6 seconds in all. The bars show each sensor.' +
+      (saved ? ` A calibration from ${niceDate(saved.at)} is saved for this player.` : '');
+    go.textContent = 'Start'; skip.textContent = saved ? 'Skip: use the saved calibration' : 'Skip: fingers on keys 1–4';
+  } else if (C.step === 'open' || C.step === 'fist') {
+    $('calTitle').textContent = C.step === 'open' ? 'Open your hand' : 'Now make a comfortable fist';
+    $('calText').textContent = C.step === 'open' ? 'Fingers straight and relaxed. Keep still.' : 'Close the hand only as far as is comfortable, and hold it.';
+    go.hidden = true; skip.hidden = true;
+  } else {
+    const r = C.result, okN = r.ok.filter(Boolean).length;
+    $('calTitle').textContent = okN === 4 ? 'Calibration done' : okN ? 'Calibration done, with a warning' : 'Calibration did not work';
+    $('calText').textContent = r.n < 5 ? 'No glove readings arrived. Is the bridge still running and the glove connected?'
+      : okN === 4 ? 'All four fingers move well.' : okN ? 'The fingers marked below are not used; their keys still work.' : 'No finger moved enough. Check the glove and try again.';
+    $('calResult').innerHTML = '<ul>' + FINGERS.map((f, i) => `<li><span class="swatch" style="background:${f.base}"></span><b>${esc(f.label)}</b>: ` +
+      (Number.isFinite(r.open[i]) ? `open ${r.open[i]}, fist ${r.fist[i]}` : 'no data') + (r.ok[i] ? ' ✓' : '') + (r.note[i] ? ` <span class="muted">(${esc(r.note[i])})</span>` : '') + '</li>').join('') + '</ul>';
+    if (okN) { go.textContent = 'Continue'; skip.textContent = 'Calibrate again'; }
+    else { go.textContent = 'Calibrate again'; skip.textContent = saved ? 'Skip: use the saved calibration' : 'Skip: fingers on keys 1–4'; }
+  }
+}
+function calGo() {
+  if (C.step === 'result' && C.result.ok.some(Boolean)) { calDone(); return; }
+  C.open = [[], [], [], []]; C.fist = [[], [], [], []]; C.result = null;
+  C.step = 'open'; C.t0 = performance.now(); C.lastCount = '';
+  buildCalBars(); calRender(); sendEvt('mark', 1);
+}
+function calSkip() {
+  if (C.step === 'result' && C.result.ok.some(Boolean)) { C.step = 'intro'; calGo(); return; }   // "Calibrate again"
+  const saved = savedCal(S.settings.player);
+  if (saved) S.cal = saved;
+  calDone();
+}
+function calDone() {
+  if (S.session) S.session.calibrated = true;
+  const then = C.then; C.then = null; then();
+}
+function calSample(now) {
+  const el = now - C.t0;
+  if (C.step === 'open' && el >= CAL_OPEN_SETTLE) for (let i = 0; i < 4; i++) C.open[i].push(BR.raw[i]);
+  else if (C.step === 'fist' && el >= CAL_FIST_SETTLE) for (let i = 0; i < 4; i++) C.fist[i].push(BR.raw[i]);
+}
+function updateCalib(now) {
+  if (C.step === 'open' || C.step === 'fist') {
+    const dur = C.step === 'open' ? CAL_OPEN_MS : CAL_FIST_MS, left = Math.max(0, Math.ceil((dur - (now - C.t0)) / 1000));
+    const s = String(left || '');
+    if (s !== C.lastCount) { C.lastCount = s; $('calCount').textContent = s; }
+    if (now - C.t0 >= dur) {
+      if (C.step === 'open') { C.step = 'fist'; C.t0 = now; C.lastCount = ''; calRender(); sendEvt('mark', 2); }
+      else calFinish();
+    }
+  }
+  updateCalBars();
+}
+function calFinish() {
+  const noise = a => { let s = 0; for (let k = 1; k < a.length; k++) s += Math.abs(a[k] - a[k - 1]); return a.length > 1 ? s / (a.length - 1) : 0; };
+  const n = Math.min(...C.open.map(a => a.length), ...C.fist.map(a => a.length));
+  const r = { open: [], fist: [], ok: [], note: [], n, at: Date.now(), source: BR.source };
+  for (let i = 0; i < 4; i++) {
+    const o = median(C.open[i]), f = median(C.fist[i]), span = f - o, nz = Math.max(noise(C.open[i]), noise(C.fist[i]));
+    r.open[i] = Number.isFinite(o) ? Math.round(o) : NaN; r.fist[i] = Number.isFinite(f) ? Math.round(f) : NaN;
+    r.ok[i] = n >= 5 && Number.isFinite(span) && Math.abs(span) >= CAL_MIN_SPAN && nz < CAL_MAX_NOISE;
+    r.note[i] = n < 5 ? 'no readings' : nz >= CAL_MAX_NOISE ? 'jumpy reading: loose wire or no sensor?'
+      : Math.abs(span) < CAL_MIN_SPAN ? 'barely changes: check this sensor' : span < 0 ? 'reading falls as it bends, that is fine' : '';
+  }
+  C.result = r; C.step = 'result';
+  if (r.ok.some(Boolean)) {
+    S.cal = { open: r.open, fist: r.fist, ok: r.ok, note: r.note, at: r.at, source: r.source };
+    FI.glove = [0, 0, 0, 0];
+    saveCal(S.settings.player, S.cal);
+  }
+  sendEvt('mark', 3, r.ok.filter(Boolean).length);
+  calRender(); updateCalBars();
+}
+
+/* ---------- session and levels ---------- */
+function newSession() {
+  const now = Date.now();
+  S.settings.player = $('player').value.slice(0, 24); saveSettings();
+  S.session = { id: 'S' + stampOf(now), player: cleanId(S.settings.player), started: now, rows: [], rounds: [], jitterFrom: JRES.length, calibrated: false, dirty: false };
+  S.round = 0;
+  if (!S.cal || S.cal.player !== S.session.player) { const sv = savedCal(S.settings.player); S.cal = sv ? { ...sv, player: S.session.player } : null; }
+  FI.glove = [0, 0, 0, 0];
+}
+function showIntro(L) {
+  S.intro = L;
+  setMode('intro');
+  const facts = L.piano
+    ? [['Notes', String(L.notes)], ['Fingers', usableFingers().map(i => FINGERS[i].label).join(', ')], ['Speed', L.move], ['Time', 'No time limit'],
+       ['How', 'Bend the finger of the lane the note is in, only that one']]
+    : [['Balloons', L.size], ['They', L.move.toLowerCase()], ['Goal', goalText(L)], ['Time', timeText(L)], ['How', L.how]];
+  $('introEyebrow').textContent = L.piano ? `Piano Tiles, speed ${L.idx} of ${PIANO.length}` : `Level ${L.n} of ${LEVELS.length}`;
+  $('introName').textContent = L.piano ? L.short : L.name;
+  $('introFacts').innerHTML = facts.map(([k, v], i) => `<li${i === 4 ? ' class="wide"' : ''}><span>${esc(k)}</span><b>${esc(v)}</b></li>`).join('');
+  let hint = '';
+  if (usesFingers(L)) hint = gloveFingers() ? 'The glove’s finger sensors are on.' : 'No glove fingers: use keys 1–4 to bend a finger and hold Space to close the hand.';
+  if (L.piano) hint += ' Turn the sound on for the music.';
+  else if (usesPads(L)) hint = (hint ? hint + ' ' : '') + 'Mouse: left and right button.';
+  $('introHint').textContent = hint;
+  $('btnSoundI').hidden = !L.piano;
+  $('btnGo').textContent = L.piano ? 'Start' : `Start level ${L.n}`;
+  setSoundLabels();
+  showScreen('intro', 'btnGo');
+}
+function startRound(L) {
+  S.level = L; S.round++;
+  S.balloons = []; S.effects = []; S.balloonNo = 0; S.pendingMisses = 0; S.lastResolved = null; S.held = null; S.kindQueue = []; S.after = [];
+  S.piano = null; S.basket = null;
+  if (L.piano) { S.piano = { queue: [], total: L.notes, nextAt: 0, flash: [0, 0, 0, 0], bad: [0, 0, 0, 0] }; pianoLayout(); pianoQueue(); }
+  else {
+    S.radius = Math.round(clamp(L.rFrac * Math.min(W, H - HUD_H), L.rMin, L.rMax));
+    S.hitR = Math.round(S.radius * 1.2 + 6);
+    if (hasKind(L, 'grab')) placeBasket(null);
+  }
+  const now = performance.now();
+  S.levelStartReal = now; S.spawnAt = now + 600; S.elapsed = 0;
+  if (S.piano) S.piano.nextAt = now + 900;
+  S.roundStats = { round: S.round, level: L.n, name: L.name, popped: 0, escaped: 0, unpopped: 0, misses: 0, rts: [], errs: [], norm: [], duration: 0, endReason: '' };
+  S.session.rounds.push(S.roundStats);
+  setMode('play'); showScreen(null); hudCache = {}; updateHud();
+  sendEvt('start', L.piano ? 100 + L.idx : L.n, S.round, L.piano ? 1 : 0);
+}
+function endRound(reason, tEnd, silent) {
+  S.held = null;
+  for (const b of S.balloons) if (!b.done) resolve(b, 'unpopped', tEnd);
+  S.balloons = [];
+  if (S.pendingMisses && S.lastResolved) S.lastResolved.misses += S.pendingMisses;
+  S.pendingMisses = 0;
+  const rs = S.roundStats;
+  rs.endReason = reason; rs.duration = Math.max(0, (tEnd - S.levelStartReal) / 1000);
+  S.elapsed = rs.duration; updateHud();
+  saveSession();
+  sendEvt('end', rs.popped, rs.misses, Math.round(rs.duration), S.level.piano ? 1 : 0);
+  setMode('between');
+  if (silent) return;
+  showLevelDone();
+}
+function roundTiles(rs, L) {
+  const rows = S.session.rows.filter(r => r.round === rs.round), done = rows.filter(r => DONE.has(r.outcome));
+  const sum = k => rows.reduce((a, r) => a + (+r[k] || 0), 0);
+  if (L.piano) return [[rs.popped, 'Notes played'], [sum('wrong_finger_bends'), 'Wrong-finger bends'], [rs.escaped + rs.unpopped, 'Missed notes'],
+    L.wait ? [fmtS(median(rs.rts)), 'Typical reaction'] : [fmtMs(mean(done.map(r => Math.abs(num(r.timing_error_ms))))), 'Avg timing error']];
+  if (onlyKind(L, 'grab')) return [[rs.popped, 'Carried to the basket'], [sum('drops'), 'Drops'],
+    [fmtS(median(rows.map(r => num(r.grab_ms)))), 'Typical time to grab'], [fmtS(median(done.map(r => num(r.carry_ms)))), 'Typical carry time']];
+  if (onlyKind(L, 'finger')) return [[rs.popped, 'Balloons popped'], [sum('wrong_finger_bends'), 'Wrong-finger bends'],
+    [fmtS(median(rs.rts)), 'Typical time'], [fmtPct(mean(done.map(r => num(r.peak_bend)))), 'Avg peak bend']];
+  if (usesPads(L) && !hasKind(L, 'reach')) return [[rs.popped, 'Balloons popped'], [sum('wrong_pad_clicks'), 'Wrong pad'], [rs.misses, 'Missed clicks'], [fmtS(median(rs.rts)), 'Typical reaction']];
+  if (Object.keys(L.kinds).length > 1) return [[rs.popped, 'Balloons done'], [rs.misses, 'Missed clicks'],
+    [sum('wrong_pad_clicks') + sum('wrong_finger_bends') + sum('drops'), 'Wrong pad or finger, drops'], [fmtS(median(rs.rts)), 'Typical time']];
+  return [[rs.popped, 'Balloons popped'], [rs.misses, 'Missed clicks'], [fmtS(median(rs.rts)), 'Typical reaction'], [fmtPx(mean(rs.errs)), 'Avg click error']];
+}
+function showLevelDone() {
+  const rs = S.roundStats, L = S.level;
+  $('doneTitle').textContent = rs.endReason === 'goal' ? (L.piano ? 'Lovely music!' : 'Level complete!') : rs.endReason === 'time' ? "Time's up!" : 'Level stopped';
+  const noun = L.piano ? ['note', 'notes'] : ['balloon', 'balloons'];
+  const verb = L.piano ? 'played' : onlyKind(L, 'grab') ? 'carried' : Object.keys(L.kinds).length > 1 ? 'finished' : 'popped';
+  let msg = rs.popped === 0 ? `No ${noun[1]} this time. That is fine, try again when you are ready.`
+    : `You ${verb} ${rs.popped} ${rs.popped === 1 ? noun[0] : noun[1]}.`;
+  if (rs.popped > 0 && !L.piano && usesClicks(L) && onlyKind(L, 'reach')) {
+    const acc = rs.popped / Math.max(1, rs.popped + rs.misses);
+    msg += acc >= .9 ? ' Excellent aim!' : acc >= .7 ? ' Good aiming.' : ' Keep going, it gets easier with practice.';
+  } else if (rs.popped > 0) msg += ' Well done!';
+  $('doneMsg').textContent = msg;
+  $('doneStats').innerHTML = statTiles(roundTiles(rs, L));
+  let last;
+  if (L.piano) {
+    last = L.idx >= PIANO.length;
+    $('btnNext').textContent = last ? 'See results' : `Next: ${PIANO[L.idx].short} speed`;
+    $('btnSwitch').textContent = 'Balloon levels';
+  } else {
+    last = L.n >= LEVELS.length;
+    $('btnNext').textContent = last ? 'See results' : `Next: level ${L.n + 1}, ${LEVELS[L.n].name}`;
+    $('btnSwitch').textContent = 'Piano Tiles';
+  }
+  $('btnFinish').hidden = last;
+  if (rs.endReason !== 'stopped') sound('level');
+  showScreen('done', 'btnNext');
+}
+const statTiles = arr => arr.map(([v, k]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+
+const TIME_FIELDS = ['spawnReal', 'firstGrabReal', 'grabReal', 'enterReal', 'arriveReal', 'lineReal'];
+function pause() {
+  if (S.mode !== 'play') return;
+  S.pauseStartReal = performance.now();
+  setMode('paused'); showScreen('pauseScr', 'btnResume');
+}
+function resume() {
+  if (S.mode !== 'paused') return;
+  const d = performance.now() - S.pauseStartReal;      // shift every clock so the pause does not count
+  S.levelStartReal += d;
+  if (S.spawnAt !== null) S.spawnAt += d;
+  if (S.piano) S.piano.nextAt += d;
+  for (const b of S.balloons) for (const f of TIME_FIELDS) if (typeof b[f] === 'number') b[f] += d;
+  setMode('play'); showScreen(null);
+}
+
+/* ---------- balloons ---------- */
+function pickSpot(r, ok) {
+  const m = 16, x0 = r + m, x1 = Math.max(x0, W - r - m), y0 = HUD_H + r + m, y1 = Math.max(y0, H - r * 1.15 - m);
+  const minReach = Math.max(2.2 * r, .22 * Math.min(W, H));   // make the player actually reach
+  const meter = usesFingers(S.level);                          // keep clear of the hand meter (bottom left)
+  let best = null, bestScore = -Infinity;
+  for (let i = 0; i < 120; i++) {
+    const x = rand(x0, x1), y = rand(y0, y1);
+    let clear = Infinity;
+    for (const o of S.balloons) if (!o.done) clear = Math.min(clear, hyp(o.x - x, o.y - y) - (o.r + r + 24));
+    const reach = P.has ? hyp(P.x - x, P.y - y) - minReach : 0;
+    let extra = ok ? ok(x, y) : 0;
+    if (meter) extra = Math.min(extra, Math.max(x - r - (METER_RIGHT + 12), (H - METER_TOP - 12) - (y + r * 1.15)));
+    if (clear > 0 && reach >= 0 && extra >= 0) return { x, y };
+    const score = Math.min(clear, reach, extra);
+    if (score > bestScore) { bestScore = score; best = { x, y }; }
+  }
+  return best;
+}
+function pickRiseX(margin, r, avoidX) {
+  const x0 = margin, x1 = Math.max(x0, W - margin);
+  let best = rand(x0, x1), bestGap = -Infinity;
+  for (let i = 0; i < 40; i++) {
+    const x = rand(x0, x1);
+    let gap = Infinity;
+    for (const o of S.balloons) if (!o.done && o.kind !== 'note' && o.y > H - 4 * r) gap = Math.min(gap, Math.abs(o.baseX - x) - (o.r + r + o.sway + 10));
+    if (avoidX) gap = Math.min(gap, avoidX(x));
+    if (gap > 0) return x;
+    if (gap > bestGap) { bestGap = gap; best = x; }
+  }
+  return best;
+}
+function placeBasket(prevX, moveOn) {
+  const w = Math.round(clamp(W * .17, 140, 240)), h = Math.round(w * .55);
+  const left = w / 2 + METER_RIGHT + 20;                      // clear of the hand meter (bottom left)
+  const slots = [.18, .5, .82].map(f => clamp(f * W, left, Math.max(left, W - w / 2 - 16)));
+  let x;
+  if (prevX == null) x = slots[Math.floor(Math.random() * 3)];
+  else if (moveOn) { const c = slots.filter(s => Math.abs(s - prevX) > 4); x = c[Math.floor(Math.random() * c.length)]; }
+  else x = clamp(prevX, left, Math.max(left, W - w / 2 - 16));
+  S.basket = { x, y: H - h / 2 - 16, w, h, glow: S.basket ? S.basket.glow : 0 };
+}
+const inBasket = (x, y) => !!S.basket && Math.abs(x - S.basket.x) <= S.basket.w / 2 + 14 &&
+  y >= S.basket.y - S.basket.h / 2 - 70 && y <= S.basket.y + S.basket.h / 2 + 10;
+function refillQueue(L) {
+  const q = [];
+  if (hasKind(L, 'finger')) { const f = usableFingers(); while (q.length < L.goal) q.push(...shuffle(f.slice()).map(i => ({ kind: 'finger', finger: i }))); }
+  else { const ks = Object.keys(L.kinds); while (q.length < L.goal) q.push(...shuffle(ks.slice()).map(k => ({ kind: k }))); }
+  S.kindQueue = q.slice(0, L.goal);
+}
+function nextKind(L) {
+  if (L.balanced) { if (!S.kindQueue.length) refillQueue(L); return S.kindQueue.shift(); }
+  const live = S.balloons.filter(b => !b.done);
+  const entries = Object.entries(L.kinds).filter(([k]) => !(k === 'grab' && live.some(b => b.kind === 'grab')));
+  let x = Math.random() * entries.reduce((a, [, w]) => a + w, 0), kind = entries[0][0];
+  for (const [k, w] of entries) { if ((x -= w) < 0) { kind = k; break; } }
+  if (kind !== 'finger') return { kind };
+  const taken = live.filter(b => b.kind === 'finger').map(b => b.finger);
+  let f = usableFingers().filter(i => !taken.includes(i) && i !== S.lastFinger);
+  if (!f.length) f = usableFingers();
+  return { kind, finger: f[Math.floor(Math.random() * f.length)] };
+}
+function spawnBalloon(now) {
+  const L = S.level, r = S.radius, k = nextKind(L);
+  const color = k.kind === 'finger' ? FINGERS[k.finger] : k.kind === 'reach' ? (onlyKind(L, 'reach') ? pickColor() : COLOR.reachMixed) : COLOR[k.kind];
+  const b = {
+    no: ++S.balloonNo, kind: k.kind, finger: k.kind === 'finger' ? k.finger : null, r, hitR: S.hitR, color, phase: rand(0, TAU),
+    spawnReal: now, spawnEpoch: perfToEpoch(now), age: 0, done: false,
+    misses: S.pendingMisses, path: 0, motion: L.motion, speed: L.speed, sway: L.sway, vx: 0, vy: 0,
+    wrongPad: 0, wrongFinger: 0, peak: 0, other: 0, grabs: 0, drops: 0, firstGrabReal: null, grabReal: null, shakeT: 0, input: '',
+  };
+  if (b.finger !== null) S.lastFinger = b.finger;
+  S.pendingMisses = 0;
+  const bk = S.basket;
+  if (L.motion === 'rise') {
+    const avoids = [];
+    if (b.kind === 'grab' && bk) avoids.push(x => Math.abs(x - bk.x) - (bk.w / 2 + r * 2));
+    if (usesFingers(L)) avoids.push(x => x - r - L.sway - (METER_RIGHT + 8));   // don't rise out from under the hand meter
+    b.baseX = pickRiseX(r + L.sway + 10, r, avoids.length ? x => Math.min(...avoids.map(f => f(x))) : null);
+    b.x = b.baseX + L.sway * Math.sin(b.phase);
+    b.y = H - r * 1.15;
+  } else {
+    const ok = b.kind === 'grab' && bk
+      ? (x, y) => Math.min(bk.y - bk.h / 2 - 90 - r - y, hyp(x - bk.x, y - bk.y) - .38 * Math.min(W, H))
+      : null;
+    const p = pickSpot(r, ok); b.x = p.x; b.y = p.y;
+    if (L.motion === 'drift') { const a = rand(0, TAU); b.dvx = Math.cos(a) * L.speed; b.dvy = Math.sin(a) * L.speed; }
+  }
+  b.startDist = P.has ? hyp(P.x - b.x, P.y - b.y) : null;
+  S.balloons.push(b);
+  sendEvt('spawn', b.no, b.x, b.y, kindCode(b));
+}
+function updateGame(now, dt) {
+  if (S.level.piano) { updatePiano(now, dt); return; }
+  const L = S.level, rs = S.roundStats;
+  S.elapsed = (now - S.levelStartReal) / 1000;
+  for (const b of S.balloons) {
+    if (b.done) continue;
+    const px = b.x, py = b.y;
+    b.age += dt;
+    b.shakeT = Math.max(0, b.shakeT - dt);
+    if (b.held) {                                          // carried: hangs from the hand
+      const a = 1 - Math.exp(-dt / .06);
+      b.x += (P.x - b.x) * a; b.y += (P.y - b.r * .35 - b.y) * a;
+    } else if (b.motion === 'drift') {
+      b.x += b.dvx * dt; b.y += b.dvy * dt;
+      const x0 = b.r + 8, x1 = W - b.r - 8, y0 = HUD_H + b.r + 8, y1 = H - b.r * 1.15 - 8;
+      if (b.x < x0) { b.x = x0; b.dvx = Math.abs(b.dvx); } else if (b.x > x1) { b.x = x1; b.dvx = -Math.abs(b.dvx); }
+      if (b.y < y0) { b.y = y0; b.dvy = Math.abs(b.dvy); } else if (b.y > y1) { b.y = y1; b.dvy = -Math.abs(b.dvy); }
+      const a = rand(-.5, .5) * dt, c = Math.cos(a), s = Math.sin(a), vx = b.dvx * c - b.dvy * s;
+      b.dvy = b.dvx * s + b.dvy * c; b.dvx = vx;
+    } else if (b.motion === 'rise') {
+      b.y -= b.speed * dt;
+      b.x = b.baseX + b.sway * Math.sin(TAU * .22 * b.age + b.phase);
+      if (b.y + b.r * 1.15 < 0) resolve(b, 'escaped', now);
+    }
+    if (dt > 0) { b.vx = (b.x - px) / dt; b.vy = (b.y - py) / dt; }
+  }
+  S.balloons = S.balloons.filter(b => !b.done);
+  if (S.held && S.held.done) S.held = null;
+
+  const goalLeft = L.goal ? L.goal - rs.popped - S.balloons.length : Infinity;
+  if (S.balloons.length < L.onScreen && goalLeft > 0) {
+    if (S.spawnAt === null) S.spawnAt = now + (L.motion === 'rise' ? rand(250, 800) : 350);
+    if (now >= S.spawnAt) { spawnBalloon(now); S.spawnAt = null; }
+  }
+  if (L.goal && rs.popped >= L.goal) { endRound('goal', now); return; }
+  if (L.timeLimit && S.elapsed >= L.timeLimit) endRound('time', S.levelStartReal + L.timeLimit * 1000);
+}
+function finishBalloon(b, outcome, t) {
+  resolve(b, outcome, t);
+  S.balloons = S.balloons.filter(o => !o.done);
+  if (b.kind === 'note') return;
+  if (outcome === 'delivered') { sinkFx(b); sound('deliver'); } else { popFx(b); sound('pop'); }
+  updateHud();
+}
+function resolve(b, outcome, tEnd) {
+  if (b.done) return;
+  b.done = true;
+  if (S.held === b) S.held = null;
+  const L = S.level, rs = S.roundStats, done = DONE.has(outcome), note = b.kind === 'note';
+  const fingerish = b.kind === 'finger' || note;
+  const clickish = b.kind === 'reach' || b.kind === 'padL' || b.kind === 'padR';
+  const grabbed = b.kind === 'grab' && b.firstGrabReal != null;
+  let react = '';
+  if (done) react = note ? Math.max(0, tEnd - (L.wait ? (b.arriveReal != null ? b.arriveReal : b.enterReal) : b.enterReal)) : tEnd - b.spawnReal;
+  const cx = grabbed ? b.grabX : (done && !note ? b.clickX : null), cy = grabbed ? b.grabY : (done && !note ? b.clickY : null);
+  const err = grabbed ? b.grabErr : (done && !note ? b.err : null);
+  const row = {
+    session_id: S.session.id, player_id: S.session.player, round: S.round, level: L.n, level_name: L.name,
+    balloon_no: b.no, outcome,
+    spawn_time: localISO(b.spawnEpoch), end_time: localISO(perfToEpoch(tEnd)),
+    reaction_ms: react === '' ? '' : Math.round(react),
+    click_x: cx == null ? '' : r1(cx), click_y: cy == null ? '' : r1(cy),
+    balloon_x: r1(grabbed ? b.grabBX : (done && !note ? b.atX : b.x)), balloon_y: r1(grabbed ? b.grabBY : (done && !note ? b.atY : (note ? S.piano.lineY : b.y))),
+    radius_px: note ? '' : b.r, hit_radius_px: note ? '' : b.hitR,
+    click_error_px: err == null ? '' : r1(err),
+    click_error_norm: err == null || note ? '' : r3(err / b.r),
+    misses: b.misses,
+    start_dist_px: b.startDist == null ? '' : Math.round(b.startDist),
+    cursor_path_px: note ? '' : Math.round(b.path),
+    speed_px_s: note ? Math.round(S.piano.speed) : b.speed, viewport_w: W, viewport_h: H, dpr: Math.round(DPR * 100) / 100,
+    balloon_type: TYPE_NAME[b.kind],
+    pad_asked: b.kind === 'padL' ? 'left' : b.kind === 'padR' ? 'right' : '',
+    finger_asked: b.finger == null ? '' : FINGERS[b.finger].key,
+    wrong_pad_clicks: clickish ? b.wrongPad : '',
+    wrong_finger_bends: fingerish ? b.wrongFinger : '',
+    peak_bend: (fingerish || grabbed) && b.peak > 0 ? r3(b.peak) : '',
+    other_finger_peak: fingerish ? r3(b.other) : '',
+    grab_ms: grabbed ? Math.round(b.firstGrabReal - b.spawnReal) : '',
+    carry_ms: outcome === 'delivered' ? Math.round(tEnd - b.grabReal) : '',
+    drops: b.kind === 'grab' ? b.drops : '',
+    timing_error_ms: note && done && !L.wait ? Math.round(tEnd - b.lineReal) : '',
+    pad_peak_adc: b.padPeak == null ? '' : Math.round(b.padPeak),
+    finger_input: done ? (b.input || (clickish ? 'click' : '')) : '',
+  };
+  S.session.rows.push(row); S.lastResolved = row; S.session.dirty = true;
+  if (done && fingerish) S.after.push({ row, f: b.finger, peak: b.peak, other: b.other, until: performance.now() + 1000 });
+  if (done) {
+    rs.popped++; rs.rts.push(row.reaction_ms);
+    if (clickish) { rs.errs.push(b.err); rs.norm.push(b.err / b.r); }
+    sendEvt('pop', b.no, row.reaction_ms, rs.popped, kindCode(b));
+  } else {
+    if (outcome === 'escaped') rs.escaped++; else rs.unpopped++;
+    sendEvt('miss', b.no, outcome === 'escaped' ? 2 : 3, 0, kindCode(b));
+  }
+  saveSession();
+}
+// A click that hits nothing is charged to the nearest balloon on screen (the one the player was
+// most likely reaching for). With none on screen it goes to the balloon finished just before, or,
+// at the very start of a level, to the first balloon that appears.
+function chargeMiss(x, y) {
+  let best = null, bd = Infinity;
+  for (const b of S.balloons) if (!b.done) { const d = hyp(x - b.x, y - b.y); if (d < bd) { bd = d; best = b; } }
+  if (best) best.misses++;
+  else if (S.lastResolved && S.lastResolved.round === S.round) { S.lastResolved.misses++; saveSession(); }
+  else S.pendingMisses++;
+  return best;
+}
+
+/* ---------- Piano Tiles ---------- */
+function pianoLayout() {
+  const pz = S.piano, L = S.level || S.intro;
+  pz.laneW = Math.round(clamp(W * .13, 86, 160)); pz.gap = Math.round(pz.laneW * .18);
+  pz.x0 = (W - (4 * pz.laneW + 3 * pz.gap)) / 2 + pz.laneW / 2;
+  pz.lineY = Math.round(clamp(H * .66, HUD_H + 200, H - 170));
+  pz.y0 = HUD_H - 40; pz.noteH = Math.round(clamp(pz.laneW * .55, 46, 80));
+  pz.speed = (pz.lineY - pz.y0) / L.fallS;
+  pz.win = L.wait ? 110 : Math.max(60, pz.speed * .3);
+}
+const laneX = i => S.piano.x0 + i * (S.piano.laneW + S.piano.gap);
+function pianoQueue() {
+  const f = usableFingers(), q = [];
+  while (q.length < S.level.notes) q.push(...shuffle(f.slice()));
+  S.piano.queue = q.slice(0, S.level.notes); S.piano.fingers = f;
+}
+function noteInWindow(n) {
+  const pz = S.piano;
+  return S.level.wait ? n.y >= pz.lineY - pz.win : Math.abs(n.y - pz.lineY) <= pz.win;
+}
+function updatePiano(now, dt) {
+  const L = S.level, pz = S.piano;
+  S.elapsed = (now - S.levelStartReal) / 1000;
+  const active = S.balloons.filter(n => !n.done);
+  if (pz.queue.length && now >= pz.nextAt && (!L.wait || !active.length)) {
+    const f = pz.queue.shift();
+    const n = { no: ++S.balloonNo, kind: 'note', finger: f, x: laneX(f), y: pz.y0, r: pz.noteH / 2, spawnReal: now, spawnEpoch: perfToEpoch(now),
+      lineReal: now + (pz.lineY - pz.y0) / pz.speed * 1000, arriveReal: null, enterReal: null, done: false, misses: 0, path: 0,
+      wrongFinger: 0, peak: 0, other: 0, input: '', age: 0, startDist: null };
+    S.balloons.push(n);
+    sendEvt('spawn', n.no, n.x, n.lineReal - now, kindCode(n));   // a2 for a note: ms until it reaches the line
+    pz.nextAt = L.wait ? Infinity : now + L.gapS * 1000;
+  }
+  for (const n of S.balloons) {
+    if (n.done) continue;
+    n.age += dt; n.x = laneX(n.finger);
+    if (!L.wait || n.y < pz.lineY) { n.y += pz.speed * dt; if (L.wait && n.y >= pz.lineY) { n.y = pz.lineY; n.arriveReal = now; } }
+    if (n.enterReal == null && noteInWindow(n)) n.enterReal = now;
+    if (!L.wait && n.y > pz.lineY + pz.win) { resolve(n, 'escaped', now); pz.bad[n.finger] = .3; }
+    else if (L.wait && n.arriveReal != null && now - n.arriveReal > 12000) { resolve(n, 'escaped', now); pz.nextAt = now + 800; }
+  }
+  S.balloons = S.balloons.filter(n => !n.done);
+  for (let i = 0; i < 4; i++) { pz.flash[i] = Math.max(0, pz.flash[i] - dt * 2); pz.bad[i] = Math.max(0, pz.bad[i] - dt); }
+  if (!pz.queue.length && !S.balloons.length) endRound('goal', now);
+}
+function pianoBend(i, t, src) {
+  const pz = S.piano, near = n => Math.abs(n.y - pz.lineY);
+  const inWin = S.balloons.filter(n => !n.done && noteInWindow(n)).sort((a, b) => near(a) - near(b));
+  if (!inWin.length) return;
+  const n = inWin.find(o => o.finger === i);
+  if (n) {
+    n.peak = Math.max(n.peak, FI.bend[i]); n.input = src;
+    resolve(n, 'played', t);
+    S.balloons = S.balloons.filter(o => !o.done);
+    pz.flash[i] = 1; sound('note', i);
+    popFx({ color: FINGERS[i], atX: laneX(i), atY: n.y, r: pz.noteH * .6 }, ['Lovely!', 'Nice!', 'Great!', 'Sweet!'][S.roundStats.popped % 4]);
+    if (S.level.wait) pz.nextAt = t + 800;
+    updateHud();
+  } else {
+    const w = inWin[0];
+    w.wrongFinger++; pz.bad[i] = .5; sound('wrong');
+    sendEvt('miss', w.no, 4, i + 1, kindCode(w));
+  }
+}
+
+/* ---------- input ---------- */
+let lastFrameReal = performance.now();
+window.addEventListener('pointermove', e => {
+  const x = e.clientX, y = e.clientY;
+  if (S.mode === 'play' && P.has) {
+    let d = 0, px = P.x, py = P.y;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+    if (evs && evs.length) for (const c of evs) { d += hyp(c.clientX - px, c.clientY - py); px = c.clientX; py = c.clientY; }
+    d += hyp(x - px, y - py);
+    for (const b of S.balloons) if (!b.done) b.path += d;
+  }
+  P.x = x; P.y = y; P.has = true; P.inWindow = true; P.overCanvas = e.target === canvas;
+}, { passive: true });
+window.addEventListener('pointerdown', e => {
+  ensureTrap();
+  if (S.mode === 'play' && P.has) {                       // a press with no move before it still covers the gap
+    const d = hyp(e.clientX - P.x, e.clientY - P.y);
+    for (const b of S.balloons) if (!b.done) b.path += d;
+  }
+  P.x = e.clientX; P.y = e.clientY; P.has = true; P.inWindow = true;
+}, { capture: true, passive: true });
+document.documentElement.addEventListener('pointerleave', () => {
+  P.inWindow = false; P.overCanvas = false;
+  if (S.mode === 'jitter' && J.state === 'record') J.left = true;
+});
+document.addEventListener('contextmenu', e => { if (e.target === canvas || S.mode === 'play') e.preventDefault(); });
+canvas.addEventListener('pointerdown', e => {
+  P.x = e.clientX; P.y = e.clientY; P.has = true; P.overCanvas = true; P.inWindow = true;
+  if (e.button !== 0 && e.button !== 2) return;
+  const right = e.button === 2;
+  if (S.mode === 'jitter') { if (!right) { e.preventDefault(); jitterBegin(); } return; }
+  if (S.mode !== 'play' || S.level.piano) return;
+  const L = S.level;
+  if (right && !usesPads(L)) return;                       // the right pad only matters where there are pad balloons
+  if (S.held) return;                                      // a closed hand can press the pads: never count that
+  e.preventDefault();
+  const now = performance.now();
+  const tEv = (e.timeStamp > now - 1000 && e.timeStamp <= now + 5) ? e.timeStamp : now;
+  const ahead = clamp((tEv - lastFrameReal) / 1000, -.034, .05);   // balloon position at the click instant
+  const x = e.clientX, y = e.clientY;
+  let hit = null, hd = Infinity, hx = 0, hy = 0;
+  for (const b of S.balloons) {
+    if (b.done || b.held) continue;
+    const bx = b.x + b.vx * ahead, by = b.y + b.vy * ahead, d = hyp(x - bx, y - by);
+    if (d <= b.hitR && d < hd) { hd = d; hit = b; hx = bx; hy = by; }
+  }
+  if (hit) {
+    const want = hit.kind === 'padR' ? 'right' : (hit.kind === 'reach' || hit.kind === 'padL') ? 'left' : null;
+    if (!want) {                                           // finger / grab balloons don't pop on a click
+      hintFx(hit.x, hit.y - hit.r * 1.5, hit.kind === 'grab' ? 'Close your hand to grab it' : `Bend your ${FINGERS[hit.finger].phrase}`);
+    } else if ((want === 'right') === right) {
+      hit.clickX = x; hit.clickY = y; hit.err = hd; hit.atX = hx; hit.atY = hy; hit.input = 'click';
+      finishBalloon(hit, 'popped', tEv);
+    } else {
+      hit.wrongPad++; hit.shakeT = .45; sound('wrong');
+      hintFx(hit.x, hit.y - hit.r * 1.5, want === 'right' ? 'Use the right pad' : 'Use the left pad');
+      sendEvt('miss', hit.no, 5, right ? 2 : 1, kindCode(hit));
+    }
+  } else if (usesClicks(L)) {
+    S.roundStats.misses++;
+    const nb = chargeMiss(x, y); missFx(x, y); sound('miss');
+    sendEvt('miss', nb ? nb.no : -1, 1, right ? 2 : 1, nb ? kindCode(nb) : 0);
+  }
+  updateHud();
+});
+const FKEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (S.mode === 'play') pause();
+    else if (S.mode === 'paused') resume();
+    else if (S.mode === 'jitter' || S.mode === 'jitterDone') jitterExit();
+    return;
+  }
+  const isSpace = e.code === 'Space' || e.key === ' ';
+  if (S.mode === 'jitter' && isSpace) { e.preventDefault(); jitterBegin(); return; }
+  if (S.mode !== 'play') return;
+  if (e.code in FKEYS) {
+    e.preventDefault();
+    const i = FKEYS[e.code];
+    if (!e.repeat) { FI.keyDown[i] = true; FI.keyUntil[i] = performance.now() + 120; }   // a quick tap still counts
+  } else if (isSpace) {
+    e.preventDefault();
+    if (!e.repeat) { FI.space = true; FI.spaceUntil = performance.now() + 150; }
+  }
+});
+window.addEventListener('keyup', e => {
+  if (e.code in FKEYS) FI.keyDown[FKEYS[e.code]] = false;
+  if (e.code === 'Space' || e.key === ' ') FI.space = false;
+});
+function releaseKeys() { FI.keyDown = [false, false, false, false]; FI.space = false; FI.fbRing = false; }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseKeys(); pause(); } });
+window.addEventListener('blur', () => { releaseKeys(); pause(); });
+
+/* ---------- no scrolling away, no Back (the glove's flex bends send scroll and mouse button 4) ---------- */
+window.addEventListener('wheel', e => {
+  if (S.mode === 'play' || S.mode === 'paused' || S.mode === 'calib' || S.mode === 'jitter') e.preventDefault();
+  // Without the bridge the glove's own bindings stand in for fingers: index = scroll up, middle = scroll down.
+  if (S.mode === 'play' && e.deltaY && !gloveFingers()) FI.fbUntil[e.deltaY < 0 ? 0 : 1] = performance.now() + 180;
+}, { passive: false });
+for (const type of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick']) {
+  window.addEventListener(type, e => {
+    if (e.button !== 3 && e.button !== 4) return;           // 3 = Back (the glove's ring bend), 4 = Forward
+    e.preventDefault(); e.stopPropagation();
+    if (e.button === 3 && type === 'mousedown' && S.mode === 'play' && !gloveFingers()) FI.fbRing = true;
+    if (e.button === 3 && type === 'mouseup') FI.fbRing = false;
+  }, { capture: true });
+}
+// If a Back still gets through, it lands on our own history entry and the game stays put.
+function ensureTrap() {
+  try { if (!(history.state && history.state.balloonReach)) history.pushState({ balloonReach: 1 }, '', location.href); } catch (_) {}
+}
+window.addEventListener('popstate', () => {
+  if (S.mode !== 'menu' && S.mode !== 'summary') ensureTrap();   // in the menu a second Back leaves as usual
+});
+window.addEventListener('beforeunload', e => {
+  if (S.session && S.session.dirty && S.session.rows.length) { e.preventDefault(); e.returnValue = ''; }
+});
+
+/* ---------- HUD ---------- */
+let hudCache = {};
+function setText(id, t) { if (hudCache[id] !== t) { hudCache[id] = t; $(id).textContent = t; } }
+function updateHud() {
+  const L = S.level, rs = S.roundStats; if (!L || !rs) return;
+  if (L.piano) {
+    setText('hudLevel', L.name);
+    setText('hudScore', `Notes ${rs.popped} / ${L.notes}`);
+    setText('hudTime', 'No time limit');
+    const w = (clamp((rs.popped + rs.escaped) / L.notes, 0, 1) * 100).toFixed(1) + '%';
+    if (hudCache.bar !== w) { hudCache.bar = w; $('hudBar').style.width = w; }
+    return;
+  }
+  setText('hudLevel', `Level ${L.n} · ${L.name}`);
+  const word = onlyKind(L, 'grab') ? 'Carried' : Object.keys(L.kinds).length > 1 ? 'Done' : 'Popped';
+  setText('hudScore', L.goal ? `${word} ${rs.popped} / ${L.goal}` : `${word} ${rs.popped}`);
+  let frac;
+  if (L.timeLimit) {
+    const left = Math.max(0, L.timeLimit - S.elapsed), s = Math.ceil(left);
+    setText('hudTime', `Time ${Math.floor(s / 60)}:${pad(s % 60)}`);
+    frac = left / L.timeLimit;
+  } else { setText('hudTime', 'No time limit'); frac = rs.popped / L.goal; }
+  const w = (clamp(frac, 0, 1) * 100).toFixed(1) + '%';
+  if (hudCache.bar !== w) { hudCache.bar = w; $('hudBar').style.width = w; }
+}
+
+/* ---------- effects ---------- */
+function popFx(b, label) {
+  const c = b.color, x = b.atX, y = b.atY;
+  S.effects.push({ k: 'ring', x, y, r: b.r, t: 0, life: .35, color: c.base });
+  const n = 14;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * TAU + rand(-.2, .2), sp = rand(160, 360);
+    S.effects.push({ k: 'shard', x: x + Math.cos(a) * b.r * .6, y: y + Math.sin(a) * b.r * .6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+      rot: rand(0, TAU), vr: rand(-8, 8), s: rand(5, 10) * (b.r / 70 + .5), t: 0, life: rand(.45, .7), color: i % 3 ? c.base : c.light });
+  }
+  S.effects.push({ k: 'text', x, y: y - b.r * .2, t: 0, life: .75, s: label || '+1' });
+}
+const missFx = (x, y) => S.effects.push({ k: 'miss', x, y, t: 0, life: .4 });
+const hintFx = (x, y, s) => { S.effects = S.effects.filter(f => f.k !== 'hint'); S.effects.push({ k: 'hint', x, y, s, t: 0, life: 1.6 }); };
+function sinkFx(b) {
+  const k = S.basket;
+  S.effects.push({ k: 'sink', x0: b.x, y0: b.y, x1: k ? k.x : b.x, y1: k ? k.y - k.h * .25 : b.y + 80, r: b.r, color: b.color, t: 0, life: .45 });
+  S.effects.push({ k: 'text', x: k ? k.x : b.x, y: k ? k.y - k.h : b.y, t: 0, life: .75, s: '+1' });
+}
+function updateEffects(dt) {
+  for (const f of S.effects) {
+    f.t += dt;
+    if (f.k === 'shard') { f.vy += 650 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vr * dt; f.vx *= 1 - 1.5 * dt; }
+  }
+  S.effects = S.effects.filter(f => f.t < f.life);
+}
+function drawEffects() {
+  for (const f of S.effects) {
+    const p = f.t / f.life, a = 1 - p;
+    ctx.save(); ctx.globalAlpha = a;
+    if (f.k === 'ring') {
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1 + .8 * p), 0, TAU);
+      ctx.lineWidth = 7 * a + 1; ctx.strokeStyle = f.color; ctx.stroke();
+    } else if (f.k === 'shard') {
+      ctx.translate(f.x, f.y); ctx.rotate(f.rot); ctx.fillStyle = f.color;
+      ctx.beginPath(); ctx.moveTo(-f.s, -f.s * .5); ctx.lineTo(f.s, 0); ctx.lineTo(-f.s * .4, f.s * .7); ctx.closePath(); ctx.fill();
+    } else if (f.k === 'text') {
+      ctx.font = '700 34px "Segoe UI",system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(20,33,61,.85)'; ctx.fillStyle = '#fff';
+      ctx.strokeText(f.s, f.x, f.y - 46 * p); ctx.fillText(f.s, f.x, f.y - 46 * p);
+    } else if (f.k === 'miss') {
+      ctx.globalAlpha = .6 * a; ctx.beginPath(); ctx.arc(f.x, f.y, 6 + 22 * p, 0, TAU);
+      ctx.lineWidth = 3; ctx.strokeStyle = '#44506a'; ctx.stroke();
+    } else if (f.k === 'hint') {
+      ctx.globalAlpha = Math.min(1, a * 2.5);
+      drawLabel(f.x, f.y - 10 * p, f.s);
+    } else if (f.k === 'sink') {
+      const e = p * p, x = f.x0 + (f.x1 - f.x0) * e, y = f.y0 + (f.y1 - f.y0) * e;
+      drawBalloon({ x, y, r: f.r * (1 - .7 * p), color: f.color, age: 9, phase: 0, kind: 'grab', shakeT: 0 }, 0, a);
+    }
+    ctx.restore();
+  }
+}
+
+/* ---------- drawing ---------- */
+function easeOutBack(x) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
+function rrect(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawLabel(x, y, text, bg = 'rgba(20,33,61,.88)', size = 20) {
+  ctx.save();
+  ctx.font = `700 ${size}px "Segoe UI",system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + size * 1.3, h = size * 1.8;
+  x = clamp(x, w / 2 + 6, Math.max(w / 2 + 6, W - w / 2 - 6)); y = clamp(y, HUD_H + h / 2 + 6, Math.max(HUD_H + h / 2 + 6, H - h / 2 - 6));
+  rrect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fillStyle = bg; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(text, x, y + 1);
+  ctx.restore();
+}
+function drawSky() {
+  ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,.78)';
+  for (const c of clouds) {
+    const cx = c.x * (W + 300) - 150, cy = c.y * H, s = c.s * Math.min(1.4, Math.max(.7, W / 1400));
+    ctx.beginPath();
+    ctx.arc(cx, cy, 30 * s, 0, TAU); ctx.arc(cx + 30 * s, cy - 14 * s, 27 * s, 0, TAU);
+    ctx.arc(cx + 58 * s, cy, 28 * s, 0, TAU); ctx.arc(cx + 28 * s, cy + 10 * s, 28 * s, 0, TAU);
+    ctx.fill();
+  }
+}
+function drawBadge(b, r) {
+  let big = '', small = '';
+  if (b.kind === 'finger') { big = String(b.finger + 1); small = FINGERS[b.finger].label; }
+  else if (b.kind === 'padL') { big = 'L'; small = 'left pad'; }
+  else if (b.kind === 'padR') { big = 'R'; small = 'right pad'; }
+  else if (b.kind === 'grab') { small = 'GRAB'; }
+  else return;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = b.color.dark; ctx.fillStyle = '#fff';
+  if (big) {
+    ctx.font = `800 ${Math.round(r * .78)}px "Segoe UI",system-ui,sans-serif`; ctx.lineWidth = Math.max(3, r * .1);
+    ctx.strokeText(big, 0, -r * .12); ctx.fillText(big, 0, -r * .12);
+  }
+  ctx.font = `700 ${Math.max(12, Math.round(r * (big ? .26 : .34)))}px "Segoe UI",system-ui,sans-serif`; ctx.lineWidth = Math.max(2.5, r * .07);
+  const sy = big ? r * .5 : 0;
+  ctx.strokeText(small, 0, sy); ctx.fillText(small, 0, sy);
+  if (b.kind === 'grab') {                                  // a handle: grab balloons hang from a ring
+    ctx.beginPath(); ctx.arc(0, -r * 1.1 - 8, 9, 0, TAU); ctx.lineWidth = 4; ctx.strokeStyle = b.color.dark; ctx.stroke();
+  }
+}
+function drawBalloon(b, now, alpha = 1) {
+  const s = Math.max(.01, easeOutBack(Math.min(1, b.age / .2)));
+  const r = b.r * s, rx = r, ry = r * 1.1, c = b.color;
+  const shake = b.shakeT ? Math.sin(now / 18) * 7 * (b.shakeT / .45) : 0;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x + shake, b.y);
+  const L = b.r * 1.7, sw = Math.sin(now / 600 + b.phase) * b.r * .12;      // string
+  ctx.beginPath(); ctx.moveTo(0, ry + r * .08);
+  ctx.bezierCurveTo(sw, ry + L * .35, -sw, ry + L * .7, sw * .6, ry + L);
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(40,50,70,.55)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-r * .1, ry + r * .11); ctx.lineTo(r * .1, ry + r * .11); ctx.lineTo(0, ry - r * .03); ctx.closePath();
+  ctx.fillStyle = c.dark; ctx.fill();                                           // knot
+  const g = ctx.createRadialGradient(-rx * .35, -ry * .4, r * .08, 0, 0, r * 1.15);
+  g.addColorStop(0, c.light); g.addColorStop(.45, c.base); g.addColorStop(1, c.dark);
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, TAU); ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = Math.max(2, r * .04); ctx.strokeStyle = c.dark; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-rx * .38, -ry * .4, rx * .14, ry * .26, -.5, 0, TAU);
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();                          // shine
+  if (b.kind && b.kind !== 'reach') drawBadge(b, r);
+  ctx.restore();
+}
+function drawHalo(b) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.hitR, 0, TAU);
+  ctx.fillStyle = 'rgba(255,255,255,.30)'; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = b.kind === 'reach' ? 'rgba(255,255,255,.95)' : b.color.base; ctx.stroke();
+  ctx.restore();
+}
+function drawBasket() {
+  const k = S.basket;
+  const over = !!S.held && inBasket(P.x, P.y);
+  k.glow += ((over ? 1 : 0) - k.glow) * .2;
+  ctx.save(); ctx.translate(k.x, k.y);
+  const w = k.w, h = k.h;
+  if (k.glow > .02) {
+    ctx.beginPath(); ctx.ellipse(0, -h * .1, w * .75, h * 1.1, 0, 0, TAU);
+    ctx.fillStyle = `rgba(34,197,94,${.28 * k.glow})`; ctx.fill();
+  }
+  const done = S.roundStats ? Math.min(6, S.roundStats.popped) : 0;          // balloons already in the basket
+  for (let i = 0; i < done; i++) {
+    const bx = (i - (done - 1) / 2) * w * .14, by = -h * .55 - (i % 2) * 8;
+    ctx.beginPath(); ctx.ellipse(bx, by, w * .09, w * .1, 0, 0, TAU); ctx.fillStyle = COLOR.grab.base; ctx.fill();
+  }
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  g.addColorStop(0, '#d9a066'); g.addColorStop(1, '#a8703a');
+  ctx.beginPath(); ctx.moveTo(-w / 2, -h / 2); ctx.lineTo(w / 2, -h / 2); ctx.lineTo(w * .4, h / 2); ctx.lineTo(-w * .4, h / 2); ctx.closePath();
+  ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#6b4220'; ctx.stroke();
+  ctx.save(); ctx.clip();
+  ctx.strokeStyle = 'rgba(107,66,32,.45)'; ctx.lineWidth = 2;
+  for (let y = -h / 2 + h / 5; y < h / 2; y += h / 5) { ctx.beginPath(); ctx.moveTo(-w / 2, y); ctx.lineTo(w / 2, y); ctx.stroke(); }
+  for (let x = -w / 2; x < w / 2; x += w / 9) { ctx.beginPath(); ctx.moveTo(x, -h / 2); ctx.lineTo(x * .8, h / 2); ctx.stroke(); }
+  ctx.restore();
+  rrect(-w / 2 - 6, -h / 2 - 8, w + 12, 14, 7); ctx.fillStyle = '#8a5428'; ctx.fill();
+  ctx.restore();
+}
+function drawCursor() {
+  const { x, y } = P, closed = FI.fist;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, TAU); ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, TAU); ctx.lineWidth = 3; ctx.strokeStyle = '#14213d'; ctx.stroke();
+  if (closed) { ctx.beginPath(); ctx.arc(x, y, 12, 0, TAU); ctx.fillStyle = 'rgba(20,33,61,.55)'; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, 3.2, 0, TAU); ctx.fillStyle = '#14213d'; ctx.fill();
+  ctx.restore();
+}
+function sourceText() {
+  if (gloveFingers()) { const r = BR.status && +BR.status.rate; return (performance.now() - BR.lastAt > 400 ? 'Glove: readings paused' : 'Glove fingers') + (Number.isFinite(r) ? `, ${Math.round(r)}/s` : ''); }
+  if (bridgeLive()) return 'Glove not calibrated: keys 1–4, Space';
+  return 'Keys 1–4 · hold Space';
+}
+function drawHandMeter() {
+  const bw = 22, gap = 9, h = 84, padX = 14, boxW = METER_RIGHT - 14, boxH = METER_TOP - 14, x0 = 14, top = H - boxH - 14;
+  const usable = usableFingers();
+  ctx.save();
+  rrect(x0, top, boxW, boxH, 14); ctx.fillStyle = 'rgba(255,255,255,.86)'; ctx.fill();
+  for (let i = 0; i < 4; i++) {
+    const x = x0 + padX + i * (bw + gap), y = top + 12, v = clamp(FI.bend[i], 0, 1.2) / 1.2;
+    rrect(x, y, bw, h, 6); ctx.fillStyle = '#e2e8f0'; ctx.fill();
+    if (v > .01) { rrect(x, y + h * (1 - v), bw, h * v, 6); ctx.globalAlpha = usable.includes(i) ? 1 : .35; ctx.fillStyle = FINGERS[i].base; ctx.fill(); ctx.globalAlpha = 1; }
+    const ty = y + h * (1 - BEND_ON / 1.2);
+    ctx.fillStyle = '#14213d'; ctx.fillRect(x - 3, ty - 1, bw + 6, 2);
+    ctx.font = '700 15px "Segoe UI",system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = FINGERS[i].dark; ctx.fillText(String(i + 1), x + bw / 2, y + h + 4);
+  }
+  const tx = x0 + padX + 4 * (bw + gap) + 2;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#14213d';
+  ctx.font = '700 16px "Segoe UI",system-ui,sans-serif'; ctx.fillText('Hand', tx, top + 34);
+  ctx.fillText(FI.fist ? 'closed' : 'open', tx, top + 54);
+  ctx.font = '600 13px "Segoe UI",system-ui,sans-serif'; ctx.fillStyle = '#44506a';
+  ctx.fillText(sourceText(), x0 + padX, top + boxH - 14);
+  ctx.restore();
+}
+function drawPrompt(b) {
+  if (S.effects.some(f => f.k === 'hint')) return;          // a hint is up in the same spot
+  let s = '';
+  if (b.kind === 'finger') s = `Bend your ${FINGERS[b.finger].phrase}`;
+  else if (b.kind === 'grab') s = 'Close your hand to grab it';
+  else if (b.kind === 'padL') s = 'Left pad';
+  else if (b.kind === 'padR') s = 'Right pad';
+  if (s) drawLabel(b.x, b.y - b.r * 1.1 - 34, s, b.kind === 'grab' ? 'rgba(20,33,61,.88)' : b.color.dark);
+}
+function drawPiano(now) {
+  const pz = S.piano, L = S.level;
+  ctx.fillStyle = nightGrad; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) { ctx.fillStyle = `rgba(255,255,255,${.15 + .15 * Math.sin(now / 1000 + s.p)})`; ctx.fillRect(s.x * W, HUD_H + s.y * (H - HUD_H), 2, 2); }
+  const usable = pz.fingers || usableFingers(), lw = pz.laneW;
+  for (let i = 0; i < 4; i++) {
+    const x = laneX(i) + Math.sin(now / 16) * pz.bad[i] * 8, f = FINGERS[i], dim = usable.includes(i) ? 1 : .3;
+    ctx.save(); ctx.globalAlpha = dim;
+    const g = ctx.createLinearGradient(0, HUD_H, 0, H);
+    g.addColorStop(0, f.base + '00'); g.addColorStop(1, f.base + (pz.flash[i] > .05 ? 'aa' : '33'));
+    ctx.fillStyle = g; ctx.fillRect(x - lw / 2, HUD_H, lw, H - HUD_H);
+    ctx.strokeStyle = pz.bad[i] > .05 ? '#ef4444' : f.base + '77'; ctx.lineWidth = pz.bad[i] > .05 ? 4 : 2;
+    ctx.strokeRect(x - lw / 2, HUD_H - 2, lw, H - HUD_H + 4);
+    const my = pz.lineY + pz.noteH / 2 + 22, mh = 16, v = clamp(FI.bend[i], 0, 1.2) / 1.2;   // bend meter
+    rrect(x - lw / 2 + 12, my, lw - 24, mh, 8); ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill();
+    if (v > .01) { rrect(x - lw / 2 + 12, my, (lw - 24) * v, mh, 8); ctx.fillStyle = f.base; ctx.fill(); }
+    ctx.fillStyle = '#fff'; ctx.fillRect(x - lw / 2 + 12 + (lw - 24) * BEND_ON / 1.2, my - 4, 2, mh + 8);
+    ctx.font = '700 22px "Segoe UI",system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = f.light; ctx.fillText(f.label, x, my + mh + 10);
+    if (!gloveFingers()) { ctx.font = '600 15px "Segoe UI",system-ui,sans-serif'; ctx.fillStyle = '#9fb3cf'; ctx.fillText(`key ${i + 1}`, x, my + mh + 38); }
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+  const x0 = laneX(0) - lw / 2 - 12, x1 = laneX(3) + lw / 2 + 12;
+  ctx.beginPath(); ctx.moveTo(x0, pz.lineY); ctx.lineTo(x1, pz.lineY); ctx.stroke(); ctx.setLineDash([]);
+  if (!L.wait) { ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(x0, pz.lineY - pz.win, x1 - x0, pz.win * 2); }
+  let waiting = null;
+  for (const n of S.balloons) {
+    if (n.done) continue;
+    const f = FINGERS[n.finger], x = laneX(n.finger), inw = noteInWindow(n), pulse = inw ? 1 + .05 * Math.sin(now / 120) : 1;
+    if (inw) { ctx.beginPath(); ctx.arc(x, n.y, lw * .62, 0, TAU); ctx.fillStyle = f.base + '40'; ctx.fill(); }
+    ctx.save(); ctx.translate(x, n.y); ctx.scale(pulse, pulse);
+    rrect(-lw / 2 + 8, -pz.noteH / 2, lw - 16, pz.noteH, 14); ctx.fillStyle = f.base; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = f.light; ctx.stroke();
+    ctx.font = `800 ${Math.round(pz.noteH * .6)}px "Segoe UI",system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1b1036'; ctx.fillText('♪', 0, 2);
+    ctx.restore();
+    if (L.wait && n.arriveReal != null) waiting = n;
+  }
+  ctx.restore();
+  if (waiting) drawLabel(W / 2, pz.lineY - pz.noteH - 70, `Bend your ${FINGERS[waiting.finger].phrase}`, FINGERS[waiting.finger].dark, 24);
+  else if (S.elapsed < 4) drawLabel(W / 2, HUD_H + 50, 'Bend only the finger whose lane the note is in', 'rgba(0,0,0,.5)', 20);
+}
+function render(now) {
+  const m = S.mode, inGame = m === 'play' || m === 'paused' || m === 'between';
+  const piano = inGame && m !== 'between' && S.level && S.level.piano && S.piano;
+  if (piano) drawPiano(now); else drawSky();
+  if (m === 'menu' || m === 'intro' || m === 'summary' || m === 'calib') for (const d of deco) { drawBalloon({ ...d, x: d.x * W, y: d.y * (H + 200) - 60 }, now, .85); }
+  if (inGame && !piano) {
+    if (S.basket && m !== 'between') drawBasket();
+    const hover = m === 'play' ? hoverBalloon() : null;
+    if (hover) drawHalo(hover);
+    for (const b of S.balloons) if (!b.held) drawBalloon(b, now);
+    if (S.held) drawBalloon(S.held, now);
+    if (hover) drawPrompt(hover);
+    if (S.held) drawLabel(S.held.x, S.held.y - S.held.r * 1.1 - 34, inBasket(P.x, P.y) ? 'Open your hand' : 'Carry it to the basket');
+    if (m === 'play' && usesFingers(S.level)) drawHandMeter();
+  }
+  drawEffects();
+  if (m === 'jitter') drawJitter(now);
+  if (((m === 'play' && !piano) || m === 'jitter') && S.settings.bigCursor && P.overCanvas && P.inWindow) drawCursor();
+}
+
+/* ---------- main loop ---------- */
+let lastNow = performance.now();
+function frame(now) {
+  const dt = clamp((now - lastNow) / 1000, 0, .05); lastNow = now;
+  if (S.mode !== 'paused') updateFingers(now, dt);
+  if (S.mode === 'play') updateGame(now, dt);
+  else if (S.mode === 'jitter') updateJitter(now);
+  else if (S.mode === 'calib') updateCalib(now);
+  if (S.mode !== 'paused') {
+    updateEffects(dt);
+    for (const c of clouds) { c.x += c.v * dt; if (c.x > 1.05) c.x = -.05; }
+    for (const d of deco) { d.y -= d.v * dt; d.age += dt; if (d.y < -.1) { d.y = 1.05; d.x = clamp(d.x + rand(-.05, .05), .03, .97); } }
+  }
+  lastFrameReal = now;
+  render(now);
+  if (S.mode === 'play') updateHud();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- results ---------- */
+function summarize(ses) {
+  const rows = ses.rows, isDone = r => DONE.has(r.outcome);
+  const of = (...types) => rows.filter(r => types.includes(r.balloon_type));
+  const sum = (rs, k) => rs.reduce((a, r) => a + (+r[k] || 0), 0);
+  const misses = sum(rows, 'misses');
+  const click = of('reach', 'pad_left', 'pad_right'), clickDone = click.filter(isDone);
+  const reach = { n: click.length, done: clickDone.length, misses, rt: median(clickDone.map(r => num(r.reaction_ms))),
+    err: mean(clickDone.map(r => num(r.click_error_px))), norm: mean(clickDone.map(r => num(r.click_error_norm))),
+    onTarget: clickDone.length / Math.max(1, clickDone.length + misses), path: median(clickDone.map(r => num(r.cursor_path_px) / Math.max(1, num(r.start_dist_px)))) };
+  const pads = ['left', 'right'].map(side => {
+    const rs = of('pad_' + side);
+    return { side, n: rs.length, done: rs.filter(isDone).length, wrong: sum(rs, 'wrong_pad_clicks'), rt: median(rs.filter(isDone).map(r => num(r.reaction_ms))) };
+  });
+  const fingers = FINGERS.map(f => {
+    const rs = of('finger', 'note').filter(r => r.finger_asked === f.key), d = rs.filter(isDone);
+    return { f, n: rs.length, done: d.length, wrong: sum(rs, 'wrong_finger_bends'), rt: median(d.map(r => num(r.reaction_ms))),
+      peak: mean(d.map(r => num(r.peak_bend))), other: mean(d.map(r => num(r.other_finger_peak))),
+      timing: mean(d.map(r => Math.abs(num(r.timing_error_ms)))) };
+  });
+  const g = of('grab'), gd = g.filter(isDone);
+  const grip = { n: g.length, delivered: gd.length, grabbed: g.filter(r => r.grab_ms !== '').length, drops: sum(g, 'drops'),
+    grab: median(g.map(r => num(r.grab_ms))), carry: median(gd.map(r => num(r.carry_ms))), peak: mean(g.map(r => num(r.peak_bend))) };
+  const js = JRES.slice(ses.jitterFrom);
+  return { reach, pads, fingers, grip, jitter: js.length ? js[js.length - 1] : null, jitterRuns: js.length };
+}
+function showSummary() {
+  setMode('summary');
+  const ses = S.session, rounds = ses.rounds, sm = summarize(ses);
+  const done = ses.rows.filter(r => DONE.has(r.outcome));
+  const totMiss = rounds.reduce((a, r) => a + r.misses, 0);
+  const allRt = rounds.flatMap(r => r.rts), allErr = rounds.flatMap(r => r.errs), allNorm = rounds.flatMap(r => r.norm);
+  $('sumMeta').textContent = `Player ${ses.player || '(no ID)'} · ${niceDate(ses.started)} · session ${ses.id} · screen ${W}×${H} CSS px` + (DPR !== 1 ? `, scale ${Math.round(DPR * 100)}%` : '') +
+    (S.cal && bridgeLive() ? ' · glove calibrated' : '');
+  $('sumTotals').innerHTML = statTiles([
+    [done.length, 'Balloons and notes done'], [totMiss, 'Missed clicks'],
+    [fmtPct(sm.reach.onTarget), 'Clicks on target'],
+    [fmtS(sm.reach.rt), 'Median reaction (reach)'], [fmtPx(sm.reach.err), 'Mean click error'],
+  ]);
+  const head = ['Round', 'Level', 'Done', 'Escaped', 'Not done', 'Missed clicks', 'On target', 'Median time', 'Mean click error', 'Error / radius'];
+  const line = (a, b, rs) => `<tr><td>${a}</td><td>${b}</td><td>${rs.popped}</td><td>${rs.escaped}</td><td>${rs.unpopped}</td><td>${rs.misses}</td>` +
+    `<td>${rs.errs.length || rs.misses ? fmtPct(rs.errs.length / Math.max(1, rs.errs.length + rs.misses)) : '–'}</td><td>${fmtS(median(rs.rts))}</td>` +
+    `<td>${fmtPx(mean(rs.errs))}</td><td>${fmtPct(mean(rs.norm))}</td></tr>`;
+  const tot = { popped: done.length, escaped: rounds.reduce((a, r) => a + r.escaped, 0), unpopped: rounds.reduce((a, r) => a + r.unpopped, 0), misses: totMiss, rts: allRt, errs: allErr, norm: allNorm };
+  $('sumTable').innerHTML = `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>` +
+    (rounds.length ? rounds.map(rs => line(rs.round, `${rs.level} · ${esc(rs.name)}`, rs)).join('') : `<tr><td colspan="${head.length}">No levels played.</td></tr>`) +
+    `</tbody><tfoot>${line('All', '', tot)}</tfoot>`;
+  const secs = [];
+  if (sm.reach.n) secs.push(`<div class="sec"><h3>Reach</h3><div class="stats">${statTiles([
+    [sm.reach.done, 'Popped by clicking'], [fmtS(sm.reach.rt), 'Median reaction'], [fmtPx(sm.reach.err), 'Mean click error'],
+    [fmtPct(sm.reach.norm), 'Error / radius'], [Number.isFinite(sm.reach.path) ? sm.reach.path.toFixed(2) + '×' : '–', 'Path / straight line']])}</div></div>`);
+  if (sm.pads.some(p => p.n)) secs.push(`<div class="sec"><h3>Left and right pad</h3><div class="stats">${statTiles(sm.pads.flatMap(p => [
+    [`${p.done} / ${p.n}`, `${p.side === 'left' ? 'Left' : 'Right'} pad balloons`], [p.wrong, `Wrong pad on ${p.side} balloons`]]))}</div></div>`);
+  if (sm.fingers.some(f => f.n)) secs.push(`<div class="sec"><h3>Fingers</h3><div class="tablewrap"><table class="sum k1"><thead><tr><th>Finger</th><th>Asked</th><th>Done</th><th>Median time</th><th>Wrong-finger bends</th><th>Mean peak bend</th><th>Other fingers moved</th><th>Piano timing error</th></tr></thead><tbody>` +
+    sm.fingers.filter(f => f.n).map(f => `<tr><td><span class="swatch" style="background:${f.f.base}"></span>${esc(f.f.label)}</td><td>${f.n}</td><td>${f.done}</td><td>${fmtS(f.rt)}</td><td>${f.wrong}</td><td>${fmtPct(f.peak)}</td><td>${fmtPct(f.other)}</td><td>${fmtMs(f.timing)}</td></tr>`).join('') +
+    `</tbody></table></div><p class="note muted">Bend is a share of the calibrated range (open hand 0%, comfortable fist 100%). “Other fingers moved” is how far the other fingers bent while the asked finger bent: lower means better finger isolation.</p></div>`);
+  if (sm.grip.n) secs.push(`<div class="sec"><h3>Grip: grab and carry</h3><div class="stats">${statTiles([
+    [`${sm.grip.delivered} / ${sm.grip.n}`, 'Carried to the basket'], [sm.grip.drops, 'Drops'], [fmtS(sm.grip.grab), 'Median time to grab'],
+    [fmtS(sm.grip.carry), 'Median carry time'], [fmtPct(sm.grip.peak), 'Mean grip (bend)']])}</div></div>`);
+  const j = sm.jitter;
+  secs.push(`<div class="sec"><h3>Hold-still</h3>` + (j
+    ? `<p><b>${j.rms.toFixed(2)} px RMS</b>${sm.jitterRuns > 1 ? ` (latest of ${sm.jitterRuns} runs)` : ''}, target under 3 px. <span class="pill ${j.rms < 3 ? 'good' : 'warn'}">${j.rms < 3 ? 'within target' : 'above target'}</span> <span class="muted">x / y ${j.rmsX.toFixed(2)} / ${j.rmsY.toFixed(2)} px, drift ${j.driftPxPerS.toFixed(2)} px/s.</span></p>`
+    : `<p class="muted">Not done in this session. Use “Hold-still test” below; the result is added here.</p>`) + `</div>`);
+  $('sumSections').innerHTML = secs.join('');
+  $('sumNote').textContent = `The CSV has ${ses.rows.length} rows, one per balloon or note: popped, carried, played, escaped, or not done when the level ended. ` +
+    `Reaction time runs from the balloon appearing to the click, bend or delivery; click error is the cursor's distance from the balloon centre in CSS px. ` +
+    `A copy stays in this browser until the next session records a balloon.`;
+  showScreen('summary', 'btnCsv');
+}
+function summaryCSV(ses) {
+  const sm = summarize(ses), out = [['section', 'metric', 'value', 'unit']];
+  const add = (s, m, v, u = '') => out.push([s, m, Number.isFinite(v) ? (Number.isInteger(v) ? v : r3(v)) : (typeof v === 'string' ? v : ''), u]);
+  add('session', 'session_id', ses.id); add('session', 'player_id', ses.player); add('session', 'started', localISO(ses.started));
+  add('session', 'rows', ses.rows.length); add('session', 'glove_calibrated', S.cal ? 'yes' : 'no');
+  add('reach', 'popped_by_click', sm.reach.done); add('reach', 'missed_clicks', sm.reach.misses);
+  add('reach', 'clicks_on_target', sm.reach.onTarget, 'fraction'); add('reach', 'median_reaction', sm.reach.rt, 'ms');
+  add('reach', 'mean_click_error', sm.reach.err, 'px'); add('reach', 'mean_click_error_norm', sm.reach.norm, 'radius');
+  add('reach', 'median_path_over_straight', sm.reach.path, 'ratio');
+  for (const p of sm.pads) { add('pads', `${p.side}_asked`, p.n); add('pads', `${p.side}_popped`, p.done); add('pads', `${p.side}_wrong_pad`, p.wrong); }
+  for (const f of sm.fingers) {
+    const k = f.f.key;
+    add('fingers', `${k}_asked`, f.n); add('fingers', `${k}_done`, f.done); add('fingers', `${k}_wrong_bends`, f.wrong);
+    add('fingers', `${k}_median_time`, f.rt, 'ms'); add('fingers', `${k}_mean_peak_bend`, f.peak, 'fraction');
+    add('fingers', `${k}_mean_other_fingers`, f.other, 'fraction'); add('fingers', `${k}_mean_abs_timing_error`, f.timing, 'ms');
+  }
+  add('grip', 'grab_balloons', sm.grip.n); add('grip', 'carried', sm.grip.delivered); add('grip', 'drops', sm.grip.drops);
+  add('grip', 'median_time_to_grab', sm.grip.grab, 'ms'); add('grip', 'median_carry_time', sm.grip.carry, 'ms'); add('grip', 'mean_grip_bend', sm.grip.peak, 'fraction');
+  const j = sm.jitter;
+  add('hold_still', 'runs', sm.jitterRuns);
+  if (j) { add('hold_still', 'rms', j.rms, 'screen px'); add('hold_still', 'rms_x', j.rmsX, 'screen px'); add('hold_still', 'rms_y', j.rmsY, 'screen px');
+    add('hold_still', 'rms_detrended', j.rmsDetr, 'screen px'); add('hold_still', 'drift', j.driftPxPerS, 'px/s'); add('hold_still', 'within_3px', j.rms < 3 ? 'yes' : 'no'); }
+  return out.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+/* ---------- CSV ---------- */
+const COLS = ['session_id', 'player_id', 'round', 'level', 'level_name', 'balloon_no', 'outcome', 'spawn_time', 'end_time', 'reaction_ms',
+  'click_x', 'click_y', 'balloon_x', 'balloon_y', 'radius_px', 'hit_radius_px', 'click_error_px', 'click_error_norm', 'misses',
+  'start_dist_px', 'cursor_path_px', 'speed_px_s', 'viewport_w', 'viewport_h', 'dpr',
+  'balloon_type', 'pad_asked', 'finger_asked', 'wrong_pad_clicks', 'wrong_finger_bends', 'peak_bend', 'other_finger_peak',
+  'grab_ms', 'carry_ms', 'drops', 'timing_error_ms', 'pad_peak_adc', 'finger_input'];
+const csvCell = v => { if (v === null || v === undefined) return ''; const s = String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const toCSV = rows => [COLS.join(','), ...rows.map(r => COLS.map(c => csvCell(r[c])).join(','))].join('\r\n') + '\r\n';
+const csvName = (player, started) => `balloon-reach_${cleanId(player) || 'anon'}_${stampOf(started)}.csv`;
+let lastDownload = null;
+function downloadText(name, text) {
+  lastDownload = { name, text };
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function saveSession() {
+  const s = S.session; if (!s || !s.rows.length) return;   // never overwrite the last backup with an empty session
+  lsSet(LKEY, JSON.stringify({ id: s.id, player: s.player, started: s.started, rows: s.rows }));
+}
+
+/* ---------- hold-still (jitter) test ---------- */
+const J = { state: 'aim', t0: 0, samples: [], left: false, noPointer: false, lastSec: -1, SETTLE: 3000, DUR: 10000, last: null, back: 'menu' };
+function startJitter(back) {
+  if (back) J.back = back;
+  J.state = 'aim'; J.samples = []; J.left = false;
+  $('btnJMenu').textContent = J.back === 'summary' ? 'Back to results' : 'Menu';
+  setMode('jitter'); showScreen('jitterPanel'); setJMsg();
+}
+function jitterExit() { if (J.back === 'summary' && S.session) showSummary(); else backToMenu(); }
+function jitterBegin() {
+  if (S.mode !== 'jitter' || J.state !== 'aim') return;
+  J.state = 'settle'; J.t0 = performance.now(); setJMsg();
+}
+function setJMsg() {
+  const t = {
+    aim: 'Put the cursor in the circle, then click (on the glove, press the left click pad) or press Space. Keep your hand still: 3 s to settle, then 10 s of recording.',
+    settle: 'Get ready and hold still…',
+    record: `Recording. Hold still… ${Math.max(0, Math.ceil((J.DUR - (performance.now() - J.t0)) / 1000))} s left`,
+  }[J.state] || '';
+  $('jMsg').textContent = t;
+}
+function updateJitter(now) {
+  if (J.state === 'settle' && now - J.t0 >= J.SETTLE) {
+    J.state = 'record'; J.t0 = now; J.samples = []; J.left = !P.inWindow; J.noPointer = !P.has; J.lastSec = -1;
+    sendEvt('mark', 8);
+  }
+  if (J.state === 'record') {
+    J.samples.push({ t: now - J.t0, x: P.x, y: P.y });                 // one sample per displayed frame
+    const sec = Math.floor((now - J.t0) / 1000);
+    if (sec !== J.lastSec) { J.lastSec = sec; setJMsg(); }
+    if (now - J.t0 >= J.DUR) finishJitter();
+  }
+}
+function drawJitter(now) {
+  const cx = W / 2, cy = Math.max(H / 2 + 60, 330), R = 48;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#14213d'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx - 12, cy); ctx.lineTo(cx + 12, cy); ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 12);
+  ctx.lineWidth = 2; ctx.stroke();
+  if (J.state === 'settle') {
+    const n = Math.max(1, Math.ceil((J.SETTLE - (now - J.t0)) / 1000));
+    ctx.font = '700 40px "Segoe UI",system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1d4ed8'; ctx.fillText(String(n), cx, cy - R - 34);
+  } else if (J.state === 'record') {
+    const p = clamp((now - J.t0) / J.DUR, 0, 1);
+    ctx.beginPath(); ctx.arc(cx, cy, R + 14, -Math.PI / 2, -Math.PI / 2 + p * TAU);
+    ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.strokeStyle = '#1d4ed8'; ctx.stroke();
+    const tail = J.samples.slice(-60);
+    if (tail.length > 1) {
+      ctx.beginPath(); tail.forEach((s, i) => i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y));
+      ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(229,72,77,.8)'; ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function jitterStats(samples, dpr) {
+  const n = samples.length; if (n < 10) return null;
+  let mx = 0, my = 0, mt = 0;
+  for (const s of samples) { mx += s.x; my += s.y; mt += s.t; }
+  mx /= n; my /= n; mt /= n;
+  let sxx = 0, syy = 0, maxd = 0, minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity, stt = 0, stx = 0, sty = 0;
+  for (const s of samples) {
+    const dx = s.x - mx, dy = s.y - my, dt = s.t - mt;
+    sxx += dx * dx; syy += dy * dy; maxd = Math.max(maxd, hyp(dx, dy));
+    minx = Math.min(minx, s.x); maxx = Math.max(maxx, s.x); miny = Math.min(miny, s.y); maxy = Math.max(maxy, s.y);
+    stt += dt * dt; stx += dt * dx; sty += dt * dy;
+  }
+  // least-squares line through x(t) and y(t): residual = jitter with slow drift removed
+  const bx = stt ? stx / stt : 0, by = stt ? sty / stt : 0;
+  let rx = 0, ry = 0;
+  for (const s of samples) { const dt = s.t - mt, ex = s.x - mx - bx * dt, ey = s.y - my - by * dt; rx += ex * ex; ry += ey * ey; }
+  const dur = (samples[n - 1].t - samples[0].t) / 1000;
+  return {
+    n, dur, hz: dur > 0 ? (n - 1) / dur : 0, dpr, mx, my,
+    rms: Math.sqrt((sxx + syy) / n) * dpr, rmsX: Math.sqrt(sxx / n) * dpr, rmsY: Math.sqrt(syy / n) * dpr,
+    rmsDetr: Math.sqrt((rx + ry) / n) * dpr, maxDev: maxd * dpr, p2pX: (maxx - minx) * dpr, p2pY: (maxy - miny) * dpr,
+    driftPxPerS: hyp(bx, by) * 1000 * dpr,
+  };
+}
+function finishJitter() {
+  J.state = 'done';
+  const st = jitterStats(J.samples, DPR);
+  J.last = { samples: J.samples.slice(), st, left: J.left, noPointer: J.noPointer, at: Date.now() };
+  setMode('jitterDone');
+  if (!st) { $('jNums').innerHTML = '<p class="warnline">Too few samples were recorded. Please run the test again.</p>'; showScreen('jitterDone', 'btnJAgain'); return; }
+  JRES.push(st);
+  sendEvt('mark', 9, Math.round(st.rms * 100));
+  const ok = st.rms < 3;
+  const warn = [];
+  if (J.left) warn.push('The cursor left the window during the test, so the result is not reliable.');
+  if (J.noPointer) warn.push('The page never saw the cursor. Move the mouse over the page and run again.');
+  if (st.hz < 30) warn.push(`Only ${st.hz.toFixed(0)} samples per second were recorded (the window may have been in the background).`);
+  $('jNums').innerHTML =
+    `<div class="big">${st.rms.toFixed(2)} px <small>RMS jitter</small></div>` +
+    `<p><span class="pill ${ok ? 'good' : 'warn'}">${ok ? 'Within the target (under 3 px RMS)' : 'Above the 3 px RMS target'}</span></p>` +
+    warn.map(w => `<p class="warnline">${esc(w)}</p>`).join('') +
+    `<table class="kv">` +
+    `<tr><th>RMS with slow drift removed</th><td>${st.rmsDetr.toFixed(2)} px</td></tr>` +
+    `<tr><th>RMS, x / y</th><td>${st.rmsX.toFixed(2)} / ${st.rmsY.toFixed(2)} px</td></tr>` +
+    `<tr><th>Peak to peak, x / y</th><td>${st.p2pX.toFixed(1)} / ${st.p2pY.toFixed(1)} px</td></tr>` +
+    `<tr><th>Furthest from the mean</th><td>${st.maxDev.toFixed(1)} px</td></tr>` +
+    `<tr><th>Drift</th><td>${st.driftPxPerS.toFixed(2)} px/s</td></tr>` +
+    `<tr><th>Samples</th><td>${st.n} over ${st.dur.toFixed(1)} s (${st.hz.toFixed(0)} per s)</td></tr>` +
+    `<tr><th>Pixels</th><td>${DPR === 1 ? 'screen px' : `screen px (1 CSS px = ${DPR} screen px)`}</td></tr>` +
+    `</table><p class="note muted">RMS is the root-mean-square distance of the cursor from its average position, sampled once per displayed frame.</p>`;
+  drawJPlot(J.last.samples, st);
+  showScreen('jitterDone', 'btnJAgain');
+}
+function drawJPlot(samples, st) {
+  const c = $('jPlot'), size = 280, d = window.devicePixelRatio || 1;
+  c.width = Math.round(size * d); c.height = Math.round(size * d); c.style.width = c.style.height = size + 'px';
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+  const half = Math.max(5, Math.ceil(st.maxDev * 1.15)), sc = (size / 2 - 16) / half, o = size / 2;
+  g.strokeStyle = '#e2e8f0'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(o, 8); g.lineTo(o, size - 8); g.moveTo(8, o); g.lineTo(size - 8, o); g.stroke();
+  g.setLineDash([6, 5]); g.strokeStyle = '#15803d'; g.lineWidth = 2;
+  g.beginPath(); g.arc(o, o, 3 * sc, 0, TAU); g.stroke(); g.setLineDash([]);
+  g.beginPath();
+  samples.forEach((s, i) => { const x = o + (s.x - st.mx) * st.dpr * sc, y = o + (s.y - st.my) * st.dpr * sc; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.strokeStyle = 'rgba(29,78,216,.65)'; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = '#44506a'; g.font = '13px "Segoe UI",system-ui,sans-serif';
+  g.fillText(`±${half} px`, 10, 20);
+  g.fillStyle = '#15803d'; g.fillText('3 px target', 10, size - 12);
+}
+function downloadTrace() {
+  if (!J.last || !J.last.st) return;
+  const { samples, st, at } = J.last;
+  const lines = ['t_ms,x_css,y_css,dx_screen_px,dy_screen_px,dpr'];
+  for (const s of samples) lines.push([s.t.toFixed(1), r1(s.x), r1(s.y), ((s.x - st.mx) * st.dpr).toFixed(2), ((s.y - st.my) * st.dpr).toFixed(2), st.dpr].join(','));
+  downloadText(`hold-still_${cleanId($('player').value) || 'anon'}_${stampOf(at)}.csv`, lines.join('\r\n') + '\r\n');
+}
+
+/* ---------- wiring ---------- */
+buildLevelPicker();
+$('player').value = S.settings.player;
+$('player').addEventListener('input', () => { S.settings.player = $('player').value.slice(0, 24); saveSettings(); });
+$('player').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnStart').click(); });
+$('tglSound').addEventListener('click', toggleSound);
+$('btnSoundP').addEventListener('click', toggleSound);
+$('btnSoundI').addEventListener('click', toggleSound);
+$('tglCursor').addEventListener('click', () => { S.settings.bigCursor = !S.settings.bigCursor; saveSettings(); refreshMenu(); });
+$('btnFull').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+});
+$('gloveLine').addEventListener('click', e => { if (e.target && e.target.dataset && e.target.dataset.act === 'look') { BR.state = 'off'; probeBridge(); } });
+$('btnStart').addEventListener('click', () => { newSession(); withCalibration(() => showIntro(LEVELS[S.settings.startLevel - 1])); });
+$('btnPiano').addEventListener('click', () => { newSession(); withCalibration(() => showIntro(PIANO[0])); });
+$('btnCal').addEventListener('click', () => { S.settings.player = $('player').value.slice(0, 24); saveSettings(); startCalib(backToMenu); });
+$('btnCalGo').addEventListener('click', calGo);
+$('btnCalSkip').addEventListener('click', calSkip);
+$('btnJitter').addEventListener('click', () => startJitter('menu'));
+$('btnGo').addEventListener('click', () => startRound(S.intro));
+$('btnIntroEnd').addEventListener('click', () => { if (S.session && S.session.rounds.length) showSummary(); else backToMenu(); });
+$('btnNext').addEventListener('click', () => {
+  const L = S.level;
+  if (L.piano) { if (L.idx >= PIANO.length) showSummary(); else showIntro(PIANO[L.idx]); }
+  else if (L.n >= LEVELS.length) showSummary(); else showIntro(LEVELS[L.n]);
+});
+$('btnRepeat').addEventListener('click', () => showIntro(S.level));
+$('btnSwitch').addEventListener('click', () => showIntro(S.level.piano ? LEVELS[S.settings.startLevel - 1] : PIANO[0]));
+$('btnFinish').addEventListener('click', showSummary);
+$('btnPause').addEventListener('click', pause);
+$('btnResume').addEventListener('click', resume);
+$('btnEndLevel').addEventListener('click', () => endRound('stopped', S.pauseStartReal));
+$('btnEndSession').addEventListener('click', () => { endRound('stopped', S.pauseStartReal, true); showSummary(); });
+$('btnCsv').addEventListener('click', () => { downloadText(csvName(S.session.player, S.session.started), toCSV(S.session.rows)); S.session.dirty = false; });
+$('btnSumCsv').addEventListener('click', () => downloadText(csvName(S.session.player, S.session.started).replace('balloon-reach_', 'balloon-reach-summary_'), summaryCSV(S.session)));
+$('btnSumJitter').addEventListener('click', () => startJitter('summary'));
+$('btnNew').addEventListener('click', backToMenu);
+$('btnJBack').addEventListener('click', jitterExit);
+$('btnJAgain').addEventListener('click', () => startJitter());
+$('btnJCsv').addEventListener('click', downloadTrace);
+$('btnJMenu').addEventListener('click', jitterExit);
+
+// Read-only hook for testing from the browser console.
+window.__balloonReach = {
+  state: () => ({
+    mode: S.mode, level: S.level && S.level.n, round: S.round, elapsed: S.elapsed,
+    balloons: S.balloons.filter(b => !b.done).map(b => ({ no: b.no, kind: b.kind, finger: b.finger, x: b.x, y: b.y, r: b.r, hitR: b.hitR, vx: b.vx, vy: b.vy,
+      held: !!b.held, inWindow: b.kind === 'note' ? noteInWindow(b) : undefined })),
+    basket: S.basket && { x: S.basket.x, y: S.basket.y, w: S.basket.w, h: S.basket.h }, held: S.held ? S.held.no : null,
+    piano: S.piano && { lineY: S.piano.lineY, lanes: [0, 1, 2, 3].map(laneX), win: S.piano.win, left: S.piano.queue.length },
+    rows: S.session ? S.session.rows.length : 0,
+    rounds: S.session ? S.session.rounds.map(r => ({ round: r.round, level: r.level, popped: r.popped, misses: r.misses, escaped: r.escaped, unpopped: r.unpopped, endReason: r.endReason })) : [],
+    glove: { bridge: BR.state, source: BR.source, base: BR.base, rate: BR.status ? BR.status.rate : null, samples: BR.n, sent: BR.sent, failed: BR.failed,
+      calibrated: !!S.cal, cal: S.cal, bend: FI.bend.map(r3), src: FI.src.slice(), fist: FI.fist, raw: BR.raw.slice(), fsr: BR.fsr.slice() },
+  }),
+  csv: () => S.session ? toCSV(S.session.rows) : '',
+  summaryCsv: () => S.session ? summaryCSV(S.session) : '',
+  lastDownload: () => lastDownload,
+  jitter: () => JRES.slice(),
+};
+
+resize();
+backToMenu();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

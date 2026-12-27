@@ -1,0 +1,12 @@
+* text=auto
+*.csv -text
+*.gz binary
+*.pdf binary
+*.png binary
+*.jpg binary
+firmware/ra/** linguist-vendored
+firmware/ra_gen/** linguist-generated
+firmware/ra_cfg/** linguist-generated
+firmware/src/ble/fsp/** linguist-vendored
+firmware/src/fsp_flash/** linguist-vendored
+firmware/src/SEGGER_RTT/** linguist-vendored
